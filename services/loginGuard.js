@@ -8,6 +8,7 @@
 //   - a locked email or IP gets 429 LOGIN_LOCKED with Retry-After and a plain message; nothing is checked meanwhile
 //     (no password comparison, so a lock can't be used to test passwords)
 //   - a correct password clears that email's count (not the IP's)
+//   - the shared Shopify review account (SHOPIFY_REVIEW_EMAIL) is never locked by the email count, only by IP
 // Unknown emails count like wrong passwords (no free guessing of which emails exist).
 // The client's address: the last X-Forwarded-For entry (the one Railway's proxy appends; earlier entries can be
 // set by the client), else the socket address. Counts live in this server's memory: with more than one instance each
@@ -43,10 +44,16 @@ function check(req, email, now = Date.now()) {
   return { locked: false };
 }
 
-/** A wrong password or an unknown email: count it for the email and the IP; lock either when it passes its limit. */
+/**
+ * A wrong password or an unknown email: count it for the email and the IP; lock either when it passes its limit.
+ * The shared Shopify review account (services/shopifyReview.js) is counted by IP only: reviewers share it, so one
+ * reviewer's typos must not lock out the next reviewer.
+ */
 function fail(req, email, now = Date.now()) {
   const lockMs = num("LOGIN_LOCK_MIN") * MIN;
-  for (const [key, max] of [[emailKey(email), num("LOGIN_MAX_FAILS_PER_EMAIL")], [ipKey(req), num("LOGIN_MAX_FAILS_PER_IP")]]) {
+  const keys = [[ipKey(req), num("LOGIN_MAX_FAILS_PER_IP")]];
+  if (!require("./shopifyReview").isReviewEmail(email)) keys.unshift([emailKey(email), num("LOGIN_MAX_FAILS_PER_EMAIL")]);
+  for (const [key, max] of keys) {
     const e = entry(key, now);
     e.fails.push(now);
     if (e.fails.length >= max) { e.lockedUntil = now + lockMs; e.fails = []; }

@@ -4,21 +4,25 @@
 //   REVIEW_ACCOUNT_PASSWORD='<strong password>' node scripts/seed-shopify-review-account.js
 //
 // Needs MONGO_URI (read from .env like the server). Safe to run any number of times. Each run leaves:
-//   - user shopify-review@gettdc.pk with the given password, email verified, active, not blocked.
-//     Brand accounts have no 2FA; the admin-only sign-in code never applies to role "brand".
-//   - that user is the brand "tdc Review Brand": in this backend a brand IS its owner's user record
-//     (role "brand"), and an approved, active brand user is what may manage its store connection
+//   - user shopify-review@gettdc.pk (SHOPIFY_REVIEW_EMAIL) with the given password, email verified, active, not
+//     blocked. Brand accounts have no 2FA; the admin-only sign-in code never applies to role "brand". Wrong passwords
+//     never lock this email (services/loginGuard.js counts it by IP only).
+//   - that user is the brand "tdc Review Brand", approved, so it may sign in to the connect page
 //     (routes/shopifyLink.js authorizedBrand).
-//   - no Shopify store linked, so the next reviewer can connect their own test store.
-//     Re-run it between reviews: a brand can only be linked to one store at a time.
+//   - the review account itself linked to no store: no User.shopifyStoreUrl and no live BrandStoreConnection.
+// No re-run is needed between reviews: the review account never links a store itself. Each store a reviewer connects
+// goes to its own brand, "tdc Review Brand (<store>)" (services/shopifyReview.js), created on first use and reused
+// when that store uninstalls and reconnects. Run this once to set the account up, or to change its password.
 // It never prints the password or hash.
 require("dotenv").config();
 const bcrypt = require("bcryptjs");
 const mongoose = require("mongoose");
 const User = require("../models/User");
 const Ticket = require("../models/ShopifyLinkTicket");
+const BrandStoreConnection = require("../models/BrandStoreConnection");
+const { reviewEmail } = require("../services/shopifyReview");
 
-const EMAIL = "shopify-review@gettdc.pk";
+const EMAIL = reviewEmail();
 const BRAND_NAME = "tdc Review Brand";
 
 async function main() {
@@ -56,11 +60,18 @@ async function main() {
     suspensionExpiry: undefined,
     isBlocked: false,
     adminAccess: undefined,
-    // unlink any store from an earlier review
+    // the review account never keeps a store (one linked before per-store review brands is removed)
     shopifyStoreUrl: "",
     shopifyAccessToken: "",
+    platform: "none",
   });
   await user.save();
+
+  // its store connection too: a live one makes storeConnect.linkShopify answer 409 for any other shop
+  const connections = await BrandStoreConnection.updateMany(
+    { brand: user._id, status: { $ne: "disconnected" } },
+    { $set: { status: "disconnected", disconnectedAt: new Date(), disconnectedBy: "admin", lastError: "" }, $unset: { apiKey: "" } },
+  );
 
   // half-finished connections bound to this brand from an earlier review can no longer be completed
   const { deletedCount } = await Ticket.deleteMany({ brandId: user._id, redeemedAt: { $exists: false } });
@@ -69,6 +80,8 @@ async function main() {
   console.log(`  password: ${samePassword ? "unchanged" : "set from REVIEW_ACCOUNT_PASSWORD"}`);
   console.log(`  email verified, approved, active, no 2FA`);
   console.log(`  Shopify store: ${previousShop ? `unlinked (was ${previousShop})` : "none linked"}`);
+  if (connections.modifiedCount) console.log(`  disconnected ${connections.modifiedCount} store connection(s) of the review account`);
+  console.log(`  each reviewer's store connects to its own "${BRAND_NAME} (<store>)": no re-run needed between reviews`);
   if (deletedCount) console.log(`  removed ${deletedCount} unfinished connection link(s)`);
 }
 

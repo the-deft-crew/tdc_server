@@ -197,3 +197,126 @@ test("the race for one shop leaves exactly one connection; uninstall frees the s
   const again = await start(linkedShop); // the shop can be linked again
   assert.ok(again.path);
 });
+
+// ---------- the shared Shopify review account (services/shopifyReview.js) ----------
+const reviewEmail = "shopify-review@gettdc.pk";
+const reviewPassword = "Review-149610-shared-local";
+let reviewer;
+
+async function reviewAccount() {
+  if (!reviewer) {
+    reviewer = await User.create({
+      name: "tdc Review Brand", brandName: "tdc Review Brand", email: reviewEmail,
+      password: await bcrypt.hash(reviewPassword, 4), role: "brand", brandApprovalStatus: "approved", emailVerified: true,
+    });
+    // what broke review 149610: the account itself still "connected" to an earlier reviewer's store
+    await BrandStoreConnection.create({
+      brand: reviewer._id, platform: "shopify", shopDomain: "earlier-review.myshopify.com",
+      storeUrl: "https://earlier-review.myshopify.com", status: "connected", connectMethod: "shopify-app",
+    });
+  }
+  return reviewer;
+}
+
+async function reviewSignIn(connection) {
+  const response = await request("/api/auth/login", {}, { email: reviewEmail, password: reviewPassword });
+  const { token } = JSON.parse(await status(response, 200));
+  return { Origin: process.env.SHOPIFY_CONNECT_ORIGIN, Cookie: connection.cookie, Authorization: "Bearer " + token };
+}
+
+async function reviewSession(shop) {
+  await reviewAccount();
+  const connection = await start(shop);
+  const headers = await reviewSignIn(connection);
+  const selected = JSON.parse(await status(await request(connection.path + "/session", headers, {}), 200));
+  assert.equal(selected.shop, shop);
+  assert.equal(selected.brandName, "tdc Review Brand (" + shop.replace(".myshopify.com", "") + ")");
+  assert.notEqual(selected.brandId, String(reviewer._id));
+  return { connection, headers, selected };
+}
+
+async function reviewConnect(shop) {
+  const { connection, headers, selected } = await reviewSession(shop);
+  await status(await request(connection.path + "/confirm", headers, { brandId: selected.brandId }), 200);
+  return selected.brandId;
+}
+
+const reviewShops = ["reviewer-one.myshopify.com", "reviewer-two.myshopify.com", "reviewer-three.myshopify.com"];
+
+test("the review account connects 3 different shops, each to its own review brand, and stays unlinked itself", async () => {
+  const ids = [];
+  for (const shop of reviewShops) ids.push(await reviewConnect(shop));
+  assert.equal(new Set(ids).size, 3);
+  for (const [i, shop] of reviewShops.entries()) {
+    const brand = await User.findById(ids[i]).lean();
+    assert.equal(brand.email, "shopify-review+" + shop.replace(".myshopify.com", "") + "@gettdc.pk");
+    assert.equal(brand.role, "brand");
+    assert.equal(brand.brandApprovalStatus, "approved");
+    assert.equal(brand.shopifyStoreUrl, shop);
+    const conn = await BrandStoreConnection.findOne({ brand: ids[i] }).lean();
+    assert.equal(conn.status, "connected");
+    assert.equal(conn.shopDomain, shop);
+    assert.equal(String(conn.connectedBy), String(reviewer._id));
+    const linked = JSON.parse(await status(await request(prefix + "/brand?shop=" + shop, serviceHeaders), 200));
+    assert.equal(linked.id, ids[i]);
+    // the review brands' unusable password: nobody signs in as one
+    await status(await request("/api/auth/login", {}, { email: brand.email, password: reviewPassword }), 401);
+  }
+  const account = await User.findById(reviewer._id).lean();
+  assert.ok(!account.shopifyStoreUrl);
+  assert.equal(await BrandStoreConnection.countDocuments({ brand: reviewer._id, shopDomain: { $in: reviewShops } }), 0);
+});
+
+test("two reviewers opening the same new store at once get one review brand", async () => {
+  const shop = "reviewer-race.myshopify.com";
+  const sessions = await Promise.all([reviewSession(shop), reviewSession(shop)]);
+  assert.equal(sessions[0].selected.brandId, sessions[1].selected.brandId);
+  assert.equal(await User.countDocuments({ email: "shopify-review+reviewer-race@gettdc.pk" }), 1);
+});
+
+test("uninstall and reconnect of a shop reuses the same review brand", async () => {
+  const shop = reviewShops[0];
+  const before = (await User.findOne({ shopifyStoreUrl: shop }).lean())._id;
+  await status(await request(prefix + "/uninstalled", serviceHeaders, { shop }), 200);
+  assert.equal((await BrandStoreConnection.findOne({ brand: before }).lean()).status, "disconnected");
+  await status(await request(prefix + "/brand?shop=" + shop, serviceHeaders), 404);
+  const again = await reviewConnect(shop);
+  assert.equal(again, String(before));
+  assert.equal((await BrandStoreConnection.findOne({ brand: before }).lean()).status, "connected");
+  assert.equal(await User.countDocuments({ email: "shopify-review+reviewer-one@gettdc.pk" }), 1);
+  assert.equal(JSON.parse(await status(await request(prefix + "/brand?shop=" + shop, serviceHeaders), 200)).id, again);
+});
+
+test("the review account can't confirm someone else's brand, and other brands can't confirm a review brand", async () => {
+  const shop = "reviewer-other-brand.myshopify.com";
+  const { connection, headers, selected } = await reviewSession(shop);
+  const ticketKey = digest(connection.path.split("/").at(-1));
+  const otherShop = (await User.findById(other._id)).shopifyStoreUrl; // other may hold a shop from the race test
+  await status(await request(connection.path + "/confirm", headers, { brandId: String(other._id) }), 403);
+  await status(await request(connection.path + "/confirm", headers, { brandId: String(reviewer._id) }), 403);
+  await status(await request(connection.path + "/confirm", headers, {}), 403);
+  assert.ok(!(await Ticket.findById(ticketKey).lean()).redeemedAt);
+  assert.equal((await User.findById(other._id)).shopifyStoreUrl, otherShop);
+  assert.ok(!(await User.findById(reviewer._id)).shopifyStoreUrl);
+  // a normal brand signed in on the same page can't claim the review brand either
+  const otherHeaders = await signIn(other, connection);
+  await status(await request(connection.path + "/confirm", otherHeaders, { brandId: selected.brandId }), 403);
+  assert.ok(!(await User.findById(selected.brandId)).shopifyStoreUrl);
+  // the reviewer's own confirmation still works afterwards
+  await status(await request(connection.path + "/confirm", headers, { brandId: selected.brandId }), 200);
+  assert.equal((await User.findById(selected.brandId)).shopifyStoreUrl, shop);
+});
+
+test("8 wrong passwords don't lock the review email; the right password still works; other emails still lock", async () => {
+  await reviewAccount();
+  for (let i = 0; i < 8; i++) {
+    await status(await request("/api/auth/login", {}, { email: reviewEmail, password: "wrong-" + i }), 401);
+  }
+  const { token } = JSON.parse(await status(await request("/api/auth/login", {}, { email: reviewEmail, password: reviewPassword }), 200));
+  assert.ok(token);
+  // unchanged for everyone else: the 6th try on another email is locked
+  for (let i = 0; i < 5; i++) {
+    await status(await request("/api/auth/login", {}, { email: "lock-check@test.example", password: "wrong" }), 404);
+  }
+  await status(await request("/api/auth/login", {}, { email: "lock-check@test.example", password: "wrong" }), 429);
+});

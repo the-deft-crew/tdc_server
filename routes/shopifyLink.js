@@ -5,6 +5,7 @@ const User = require("../models/User");
 const Ticket = require("../models/ShopifyLinkTicket");
 const BrandStoreConnection = require("../models/BrandStoreConnection");
 const storeConnect = require("../services/storeConnect");
+const shopifyReview = require("../services/shopifyReview");
 
 const shopPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/;
 const opaquePattern = /^[a-f0-9]{64}$/;
@@ -141,8 +142,20 @@ function registerShopifyLink(router, verifyApiKey) {
   router.post("/link-shop/connect/:ticket/session", auth, route(async (req, res) => {
     const browserDigest = authenticatedBrowser(req);
     const ticket = await loadTicket(req);
-    const brand = await User.findOne(authorizedBrand(req.user._id)).select("brandName name").lean();
-    if (!brand) throw new LinkError(403, "Use an approved TDC brand account with permission to connect its store.");
+    const user = await User.findOne(authorizedBrand(req.user._id)).select("brandName name email role").lean();
+    if (!user) throw new LinkError(403, "Use an approved TDC brand account with permission to connect its store.");
+    let brand = user;
+    if (shopifyReview.isReviewAccount(user)) {
+      // Shopify's reviewers share one account: each store gets its own review brand; the account itself never links
+      try {
+        const reviewBrand = await shopifyReview.brandFor(ticket.shop);
+        brand = await User.findOne(authorizedBrand(reviewBrand._id)).select("brandName name").lean();
+      } catch (error) {
+        if (error instanceof shopifyReview.ReviewAccountError) throw new LinkError(409, error.message);
+        throw error;
+      }
+      if (!brand) throw new LinkError(403, "The review brand for this store is not available. Contact tdc support.");
+    }
     const bound = await Ticket.updateOne({
       _id: ticket._id,
       expiresAt: { $gt: new Date() },
@@ -159,21 +172,33 @@ function registerShopifyLink(router, verifyApiKey) {
   router.post("/link-shop/connect/:ticket/confirm", auth, route(async (req, res) => {
     const browserDigest = authenticatedBrowser(req);
     const brandId = req.body?.brandId;
-    if (brandId !== String(req.user._id)) throw new LinkError(403, "You can only connect your own TDC brand.");
+    // the review account confirms the review brand /session bound to this ticket (checked below); everyone else
+    // only their own brand
+    const review = shopifyReview.isReviewAccount(req.user);
+    if (typeof brandId !== "string" || (!review && brandId !== String(req.user._id))) {
+      throw new LinkError(403, "You can only connect your own TDC brand.");
+    }
+    if (review && !(await User.exists(authorizedBrand(req.user._id)))) {
+      throw new LinkError(403, "Use an approved TDC brand account with permission to connect its store.");
+    }
     let shop;
     await mongoose.connection.transaction(async (session) => {
       const ticket = await loadTicket(req, session);
       if (String(ticket.brandId) !== brandId || ticket.browserDigest !== browserDigest) {
         throw new LinkError(403, "Sign in again from the original connection page.");
       }
+      // review: only this shop's own review brand (never the review account, never another brand)
+      const brandFilter = review
+        ? { ...authorizedBrand(ticket.brandId), email: shopifyReview.brandEmailFor(ticket.shop) }
+        : authorizedBrand(req.user._id);
       const brand = await User.findOneAndUpdate({
-        ...authorizedBrand(req.user._id),
+        ...brandFilter,
         shopifyStoreUrl: { $in: ["", null, ticket.shop] },
       }, { $set: { shopifyStoreUrl: ticket.shop } }, { session, returnDocument: "after" });
       if (!brand) throw new LinkError(409, "Your brand no longer has permission or is connected to another store.");
       // the brand's one store connection (feat/store-connect); a WooCommerce or custom store connected in tdc → 409
       try {
-        await storeConnect.linkShopify({ brandId: brand._id, shop: ticket.shop, by: brand._id, session });
+        await storeConnect.linkShopify({ brandId: brand._id, shop: ticket.shop, by: req.user._id, session });
       } catch (error) {
         if (error instanceof storeConnect.ConnectError) throw new LinkError(409, error.message);
         throw error;
