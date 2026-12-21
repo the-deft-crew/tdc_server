@@ -12,6 +12,8 @@
 // kind "news": the footer has "unsubscribe"; "important": "why you got this" and "manage e-mails" (never skipped).
 const { render: fill } = require("../push/campaigns");
 
+// fix/email-campaign-safety: who sends it, where, and how to reach tdc (owner's wording)
+const FOOTER = "tdc · The Deft Crew, Karachi, Pakistan · hello@gettdc.pk";
 const LIMITS = { subject: 120, preheader: 140, heading: 120, body: 6000, buttonLabel: 40, url: 500 };
 const TOKEN = /\{([a-z_]+)(?:\|([^{}]{0,30}))?\}/g;
 const PLACEHOLDERS = ["first_name", "university", "city"];
@@ -103,13 +105,13 @@ ${c.imageUrl ? `<img src="${esc(c.imageUrl)}" alt="" width="510" style="display:
 ${bodyHtml(body)}
 ${button ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 4px"><tr><td style="background:#111111;border-radius:12px"><a href="${esc(button.url)}" style="display:inline-block;padding:14px 22px;font-size:16px;font-weight:700;color:#FAF8F3;text-decoration:none">${esc(button.label)}</a></td></tr></table>` : ""}
 </td></tr>
-<tr><td style="padding:18px 4px 0;font-size:12px;line-height:18px;color:#6B6B6B">${esc(why)}${footLink ? ` ${footLink}` : ""}<br>tdc · The Deft Crew · Pakistan</td></tr>
+<tr><td style="padding:18px 4px 0;font-size:12px;line-height:18px;color:#6B6B6B">${esc(why)}<br>${esc(FOOTER)}${footLink ? ` · ${footLink}` : ""}</td></tr>
 </table></td></tr></table></body></html>`;
 
   const text = [
     heading, "", bodyText(body),
     ...(button ? ["", `${button.label}: ${button.url}`] : []),
-    "", "—", why,
+    "", "—", why, FOOTER,
     ...(news && unsubscribeUrl ? [`Unsubscribe: ${unsubscribeUrl}`] : []),
     ...(!news && manageUrl ? [`Manage e-mails: ${manageUrl}`] : []),
   ].join("\n");
@@ -122,4 +124,4 @@ function preview(c) {
   return { ...render(c, SAMPLE, { unsubscribeUrl: sample, manageUrl: sample }), sample: SAMPLE };
 }
 
-module.exports = { checkContent, render, preview, isHttps, esc, LIMITS, PLACEHOLDERS, SAMPLE };
+module.exports = { FOOTER, checkContent, render, preview, isHttps, esc, LIMITS, PLACEHOLDERS, SAMPLE };

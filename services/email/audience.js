@@ -112,6 +112,9 @@ async function count(raw, { kind = "news", now = new Date(), batch = 2000 } = {}
   if (a.mode === "emails") {
     out.total = out.withEmail = a.emails.length;
     if (news) out.unsubscribed = (await suppressedOf(a.emails)).size;
+    // fix/email-campaign-safety: addresses that aren't a tdc account (news needs their consent)
+    const known = a.emails.length ? await model("User", "User").countDocuments({ email: { $in: a.emails } }) : 0;
+    out.nonAccounts = Math.max(0, a.emails.length - known);
   } else {
     const User = model("User", "User");
     const q = await userQuery(a, { now });

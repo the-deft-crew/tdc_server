@@ -135,6 +135,7 @@ connectDB().then(() => {
   }
   // admin e-mail campaigns (JOB_EMAIL_CAMPAIGNS, feat/email-campaigns): every minute, scheduled ones start, the
   // recipient list is written and up to 60 e-mails go out within MAIL_CAMPAIGN_DAILY_LIMIT (idle when none)
+  { const w = require("./services/email/unsubscribe").secretWarning(); if (w) console.warn(w); } // fix/email-campaign-safety
   if (jobEnabled("emailCampaigns")) {
     require("./services/email/campaignJob").start();
   }

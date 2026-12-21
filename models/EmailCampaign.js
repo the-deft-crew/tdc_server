@@ -36,6 +36,10 @@ const schema = new mongoose.Schema(
     button: { label: { type: String, default: "", maxlength: 40 }, url: { type: String, default: "", maxlength: 500 } },
     imageUrl: { type: String, default: "", maxlength: 500 },
     replyTo: { type: String, default: "", maxlength: 200 },
+    // fix/email-campaign-safety: an "important" notice needs a reason (at least 15 characters; also in AdminActionLog
+    // when it is sent); pasted addresses without a tdc account get "news" only when consent.confirmed
+    notice: { reason: { type: String, default: "", maxlength: 500 }, by: { type: id, ref: "User", default: null }, at: { type: Date, default: null } },
+    consent: { confirmed: { type: Boolean, default: false }, by: { type: id, ref: "User", default: null }, at: { type: Date, default: null } },
 
     status: { type: String, enum: STATUSES, default: "draft", index: true },
     scheduleAt: { type: Date, default: null },

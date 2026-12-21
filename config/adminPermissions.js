@@ -55,6 +55,7 @@ var PERMISSIONS = [
   ["push.send", "engagement", "send pushes to everyone"],
   ["push.approve", "engagement", "approve another admin's push campaign to over 1,000 students"],
   ["email.send", "engagement", "send e-mail campaigns to students, brands and employers"],
+  ["email.notice", "engagement", "send an important account notice e-mail, also to people who unsubscribed"],
   ["points.award", "engagement", "award or adjust points and badges"],
   ["crew.view", "crew", "see the crew"],
   ["crew.manage", "crew", "manage the crew and campaigns"],
@@ -88,7 +89,7 @@ var views = KEYS.filter(function (k) { return /\.view$/.test(k) && !["pii.view",
 
 var TEMPLATES = [
   { id: "super", label: "super admin", level: "super", permissions: KEYS.slice() },
-  { id: "core_team", label: "core team", permissions: allBut(["team.manage", "identity.reveal", "students.delete", "safety.intake.view", "safety.intake.act", "push.approve"]) },
+  { id: "core_team", label: "core team", permissions: allBut(["team.manage", "identity.reveal", "students.delete", "safety.intake.view", "safety.intake.act", "push.approve", "email.notice"]) },
   { id: "employer_success", label: "employer success", permissions: expand(["employers.*", "jobs.manage", "hiring.manage", "disputes.manage", "ratings.moderate", "students.view", "dashboard.view"]) },
   { id: "brand_partnerships", label: "brand partnerships", permissions: expand(["brands.*", "offers.manage", "loyalty.manage", "surplus.manage", "revenue.view", "dashboard.view"]) },
   { id: "campus_students", label: "campus & students", permissions: expand(["students.view", "students.edit", "students.verify", "universities.manage", "cards.manage", "crew.*", "events.manage", "events.review", "organizers.review", "scholarships.manage"]) },
