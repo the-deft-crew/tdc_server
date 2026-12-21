@@ -179,8 +179,12 @@ async function challengeOrRewrite(st, doc, out, did, h) {
     return;
   }
   st.phase = 'keep';
-  out.suggestions = { kind: 'bullets', section: t, field: st.field || h.ENTRY[t].field, entryId: st.entryId, items, cards, replace: st.facts.replace ? true : undefined };
-  out.messages.push(st.facts.replace ? "here's that entry rewritten, with your old lines above each new one. keep what's accurate: kept lines replace the old ones." : "here's your entry, rewritten from your answers. your words are above each line: keep what's accurate, or edit it.");
+  // feat/coach-guide: "what i improved" on each rewritten line (max 3 short reasons, worked out from before → after)
+  const G = require('./coachGuide');
+  cards = cards.map((c) => ({ ...c, improved: G.improvedReasons(c.before, c.after, c.fixed, list(st.facts.tools)) }));
+  const why = [...new Set(cards.flatMap((c) => c.improved))].slice(0, 3);
+  out.suggestions = { kind: 'bullets', section: t, field: st.field || h.ENTRY[t].field, entryId: st.entryId, items, cards, replace: st.facts.replace ? true : undefined, improved: why };
+  out.messages.push((st.facts.replace ? "here's that entry rewritten, with your old lines above each new one. keep what's accurate: kept lines replace the old ones." : "here's your entry, rewritten from your answers. your words are above each line: keep what's accurate, or edit it.") + (why.length ? ` what i improved: ${why.join(' · ')}.` : ''));
   out.waiting = true;
 }
 // no coach lines: the student's own facts, spelling fixed, capitalised, each checked

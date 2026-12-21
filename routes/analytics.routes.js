@@ -4,6 +4,7 @@
 //   GET /admin/metrics?preset|from&to  admin: the metrics + overview pages (Karachi days, vs previous period)
 //   GET /admin/resume-metrics      admin: resume templates, applications, interviews, hires, public pages (P3d)
 //   GET /admin/app-growth?preset|from&to  admin: downloads, uninstalls, funnel, accounts, active, features (feat/app-growth)
+//   GET /admin/coach?from&to&university&role  admin: the resume coach's counts (feat/coach-guide; counts only)
 //   GET /admin/breakdown?by=university|city|campus_city&preset|from&to[&university=&city=]  admin: students and feature
 //                                  use by university / city (feat/admin-breakdown; read only, cached 60 s)
 //   /admin/metrics also takes ?university= / ?city= (every student figure narrowed to those students)
@@ -61,6 +62,8 @@ router.get("/admin/overview", auth, role("admin"), limit, handle(async (req, res
 router.get("/admin/metrics", auth, role("admin"), limit, handle(async (req, res) => ok(req, res, await require("../services/analytics/adminMetrics").adminMetrics(req.query))));
 // P3d: the resume metrics table (templates, applications with "my tdc resume", interviews, hires, public pages)
 router.get("/admin/resume-metrics", auth, role("admin"), limit, handle(async (req, res) => ok(req, res, await require("../services/analytics/resumeMetrics").resumeMetrics())));
+// feat/coach-guide: the resume coach page: chats, score before → after, questions, skips, AI failures (counts only)
+router.get("/admin/coach", auth, role("admin"), limit, handle(async (req, res) => ok(req, res, await require("../services/coachEvents").report(req.query))));
 // feat/app-growth: the app growth page (services/analytics/appGrowth.js; read only)
 router.get("/admin/app-growth", auth, role("admin"), limit, handle(async (req, res) => ok(req, res, await require("../services/analytics/appGrowth").appGrowth(req.query))));
 // feat/admin-breakdown: students and feature use by university / city (services/analytics/breakdown.js; read only)
@@ -77,6 +80,7 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "GET /admin/metrics": "analytics.view",
   "GET /admin/resume-metrics": "analytics.view",
   "GET /admin/app-growth": "analytics.view",
+  "GET /admin/coach": "analytics.view",
   "GET /admin/breakdown": "analytics.view",
   "GET /admin/public-chat": "analytics.view", // (e964ee42; the handler checks it too) every admin route has a permission
 }, "analytics.routes.js");

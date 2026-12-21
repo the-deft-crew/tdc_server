@@ -70,6 +70,7 @@ const shownUrl = (u) => fullUrl(u).replace(/^https?:\/\/(www\.)?/i, '').replace(
  * @param {Stream} res - Express response object
  */
 function generateResumePDF(resume, res) {
+  resume = require('../utils/resumeRender').withoutDrafts(resume && typeof resume.toObject === 'function' ? resume.toObject() : resume); // feat/coach-guide: drafts with no line stay off the PDF
   const {
     personalInfo,
     professionalSummary,

@@ -17,7 +17,7 @@ const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 
 // the content a tailored resume is made of (what the renderer prints); plain JSON, stable key order
 function contentOf(resume) {
-  const r = resume || {};
+  const r = require("../../utils/resumeRender").withoutDrafts(resume && typeof resume.toObject === "function" ? resume.toObject() : resume || {}); // feat/coach-guide: drafts with no line stay off
   const pi = r.personalInfo || {};
   return {
     personalInfo: {

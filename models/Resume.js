@@ -66,7 +66,9 @@ const resumeSchema = new mongoose.Schema({
     current: { type: Boolean, default: false },
     description: { type: String, default: '' },
     achievements: [String],
-    companyWebsite: { type: String, default: '' }
+    companyWebsite: { type: String, default: '' },
+    // feat/coach-guide: added by the coach with only a name: off the PDF until it has a line (renderers skip it)
+    draft: { type: Boolean, default: undefined }
   }],
   certifications: [{
     name: { type: String, default: '' },
@@ -83,7 +85,8 @@ const resumeSchema = new mongoose.Schema({
     startDate: { type: Date },
     endDate: { type: Date },
     url: { type: String, default: '' },
-    githubUrl: { type: String, default: '' }
+    githubUrl: { type: String, default: '' },
+    draft: { type: Boolean, default: undefined } // feat/coach-guide
   }],
   languages: [{
     name: { type: String, default: '' },
@@ -101,7 +104,8 @@ const resumeSchema = new mongoose.Schema({
     endDate: { type: Date },
     current: { type: Boolean, default: false },
     description: { type: String, default: '' },
-    bullets: [String]
+    bullets: [String],
+    draft: { type: Boolean, default: undefined } // feat/coach-guide
   }],
   volunteering: [{
     organisation: { type: String, default: '' },
