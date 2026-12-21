@@ -14,7 +14,11 @@
 //   POST   /campaigns/:id/send        { scheduleAt? } now (preparing) or later (scheduled, Karachi time)
 //   POST   /campaigns/:id/pause | /resume | /cancel
 //   GET    /campaigns/:id/results     counts, and the share of the list still queued
-// Every action is a domain event email.campaign.* (who, which, when). The recipient list never leaves the server.
+//   GET    /campaigns/:id/recipients?page=&limit=&status=&q=   (feat/email-campaigns-redesign) the list written when
+//                                      sending started, read only: address, status, why it was skipped, when. 50 a
+//                                      page at most; nothing new is kept
+// Every action is a domain event email.campaign.* (who, which, when). The recipient list leaves the server only
+// through /recipients, a page at a time, to an admin with email.send.
 const express = require("express");
 const mongoose = require("mongoose");
 const { randomUUID } = require("node:crypto");
@@ -355,6 +359,31 @@ router.get("/campaigns/:id/results", async (req, res) => {
   } catch (err) { fail(res, err); }
 });
 
+// feat/email-campaigns-redesign: who is on the list, a page at a time (the results page's table). Read only.
+const RECIPIENT_STATUS = ["queued", "sent", "failed", "skipped"];
+const RECIPIENTS_MAX = 50;
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const int = (v, dflt) => { const n = Number.parseInt(String(Array.isArray(v) ? v[0] : v ?? ""), 10); return Number.isFinite(n) ? n : dflt; };
+router.get("/campaigns/:id/recipients", async (req, res) => {
+  try {
+    const c = await load(req, res); if (!c) return;
+    const limit = Math.min(RECIPIENTS_MAX, Math.max(1, int(req.query.limit, RECIPIENTS_MAX)));
+    const page = Math.min(100000, Math.max(1, int(req.query.page, 1)));
+    const status = String(req.query.status ?? "").trim();
+    if (status && !RECIPIENT_STATUS.includes(status)) throw bad("Unknown status: use queued, sent, failed or skipped.");
+    const q = String(req.query.q ?? "").trim().toLowerCase().slice(0, 100);
+    const filter = { campaign: c._id };
+    if (status) filter.status = status;
+    if (q) filter.email = { $regex: escRe(q) };
+    const total = await EmailCampaignSend.countDocuments(filter);
+    const rows = await EmailCampaignSend.find(filter).sort({ _id: 1 }).skip((page - 1) * limit).limit(limit).select("email status reason sentAt createdAt").lean();
+    res.set("Cache-Control", "no-store").json({
+      items: rows.map((s) => ({ email: s.email, status: s.status, reason: s.status === "skipped" ? s.reason || "" : "", at: s.sentAt || s.createdAt || null })),
+      page, limit, total, pages: Math.max(1, Math.ceil(total / limit)),
+    });
+  } catch (err) { fail(res, err); }
+});
+
 // Phase A: the permission each admin route needs (middleware/adminAccess.js)
 require("../middleware/adminAccess").applyPermissions(router, {
   "GET /status": "email.send",
@@ -373,6 +402,7 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "POST /campaigns/:id/resume": "email.send",
   "POST /campaigns/:id/cancel": "email.send",
   "GET /campaigns/:id/results": "email.send",
+  "GET /campaigns/:id/recipients": "email.send",
 }, "adminEmail.routes.js");
 
 module.exports = router;
