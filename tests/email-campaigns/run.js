@@ -453,6 +453,7 @@ const runUntilIdle = async (o = {}) => { const out = []; for (let i = 0; i < 30;
   check("one-click post: unsubscribed", r.status === 200 && (await unsub.isSuppressed(victim)) && store("EmailSuppression").find((s) => s._id === victim)?.source === "one_click", r.text.slice(0, 200));
   r = await call("GET", `/api/email/unsubscribe/${tk}`);
   check("the page again: 'you're unsubscribed', with subscribe again", /you&#39;re unsubscribed/.test(r.text) && /resubscribe/.test(r.text));
+  check("the page (redesign): tdc wordmark, centred card, a clear success state, changed your mind link", /class="logo"/.test(r.text) && /class="icon ok"/.test(r.text) && /changed your mind\? resubscribe/.test(r.text) && /<meta name="viewport"/.test(r.text) && !/style="/.test(r.text));
   r = await call("POST", `/api/email/unsubscribe/${tk}/resubscribe`);
   check("subscribe again", r.status === 200 && !(await unsub.isSuppressed(victim)));
   r = await call("POST", `/api/email/unsubscribe/${tk}`);
