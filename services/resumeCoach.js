@@ -41,13 +41,22 @@ async function askJson(system, user, maxTokens = 500, opts = {}) {
     if (await require("../utils/userRateLimit").coachModelBudget.take(opts.userId)) use = coachModel();
     else opts.capped = true;
   }
-  const completion = await ai().chat.completions.create({
+  const req = {
     model: use,
     messages: [{ role: "system", content: `${system} ${RULES} Reply with JSON only.` }, { role: "user", content: JSON.stringify(user) }],
     response_format: { type: "json_object" },
     max_tokens: maxTokens,
     temperature: typeof opts.temperature === "number" ? opts.temperature : 0.4,
-  });
+  };
+  // feat/coach-guide: one retry; a second failure is logged (type, model, route: never the student's text), counted for
+  // the admin page and, past the threshold, alerted (services/coachEvents.js); then thrown as before
+  let completion;
+  try { completion = await ai().chat.completions.create(req); } catch (e1) {
+    try { completion = await ai().chat.completions.create(req); } catch (e2) {
+      await require("./coachEvents").aiFailure({ model: use, route: opts.route || "coach", err: e2 });
+      throw e2;
+    }
+  }
   try { return JSON.parse(completion.choices?.[0]?.message?.content || "{}"); } catch { return {}; }
 }
 
@@ -197,7 +206,7 @@ async function rewriteV3(f = {}, ctx = {}) {
   const facts = { section: str(f.section, 30), role: str(f.role, 120), organisation: str(f.organisation, 120), name: str(f.name, 120), did: list(f.did, 8, 200), tools: list(f.tools, 8, 60), outcome: str(f.outcome, 240), current: !!f.current, targetRole: str(f.targetRole, 100), dropClaims: list(f.dropClaims, 6, 120) };
   const befores = list(f.before, 8, 300);
   if (!facts.did.length && !facts.outcome && !befores.length) return { suggestions: [], cards: [], dropped: 0, capped: false };
-  const opts = { tier: "coach", userId: ctx.userId, temperature: 0.3 };
+  const opts = { tier: "coach", userId: ctx.userId, temperature: 0.3, route: "rewrite" };
   let out = {};
   try { out = await askJson(REWRITE_PROMPT, { facts: { ...facts, did: facts.did.length ? facts.did : befores }, format: { bullets: ["..."], fixed: [{ from: "...", to: "..." }] } }, 900, opts); } catch (e) { out = {}; }
   const evidence = { originals: list(f.originals, 40, 1500), facts: [facts.did, facts.tools, facts.outcome, facts.name, facts.organisation, facts.role, list(f.context, 8, 300)], dropClaims: facts.dropClaims };
@@ -219,7 +228,7 @@ async function summaryV3(f = {}, ctx = {}) {
   const { factsOk } = require("./resumeFactGuard");
   const facts = { programme: str(f.programme, 120), university: str(f.university, 120), targetRole: str(f.targetRole, 100), kept: list(f.kept, 10, 300), skills: list(f.skills, 16, 60), education: str(f.education, 300) };
   if (!facts.targetRole || (!facts.kept.length && !facts.programme)) return { suggestions: [], capped: false };
-  const opts = { tier: "coach", userId: ctx.userId, temperature: 0.4 };
+  const opts = { tier: "coach", userId: ctx.userId, temperature: 0.4, route: "summary" };
   let out = {};
   try { out = await askJson(SUMMARY_V3_PROMPT, { ...facts, format: { summaries: ["...", "..."] } }, 900, opts); } catch (e) { out = {}; }
   const evidence = { originals: [facts.kept, facts.programme, facts.university, facts.education, facts.skills, list(f.originals, 40, 1500)], facts: [facts.targetRole] };
@@ -229,7 +238,7 @@ async function summaryV3(f = {}, ctx = {}) {
 
 // probeV3: the AI's wording for one follow-up (null when capped or unusable: the caller has a fixed question)
 async function probeV3(f = {}, ctx = {}) {
-  const opts = { tier: "coach", userId: ctx.userId, temperature: 0.5 };
+  const opts = { tier: "coach", userId: ctx.userId, temperature: 0.5, route: "probe" };
   const budget = require("../utils/userRateLimit").coachModelBudget;
   if ((await budget.used(ctx.userId)) >= budget.max()) return null;
   let out = {};
@@ -275,7 +284,7 @@ async function spelling(text, opts = {}) {
   if (!(await require("../utils/userRateLimit").spellBudget.take(opts.userId))) return [];
   let found = [];
   try {
-    const out = await askJson("Find spelling mistakes in this English resume text. Ignore names, places, brands and technical terms. Return {\"mistakes\":[{\"word\":\"...\",\"suggestion\":\"...\"}]} (empty if none).", { text: t }, 400);
+    const out = await askJson("Find spelling mistakes in this English resume text. Ignore names, places, brands and technical terms. Return {\"mistakes\":[{\"word\":\"...\",\"suggestion\":\"...\"}]} (empty if none).", { text: t }, 400, { route: "spelling" });
     const words = new Set(t.toLowerCase().match(/[a-z']+/g) || []);
     found = (Array.isArray(out.mistakes) ? out.mistakes : []).map((m) => ({ word: str(m?.word, 40), suggestion: str(m?.suggestion, 40) })).filter((m) => m.word && m.suggestion && words.has(m.word.toLowerCase()) && m.word.toLowerCase() !== m.suggestion.toLowerCase()).slice(0, 12);
   } catch (e) {

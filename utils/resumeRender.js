@@ -284,6 +284,14 @@ const shortLink = (u) => {
   const label = (SHORT_LABEL.find(([re]) => re.test(t)) || [null, 'Portfolio'])[1];
   return `<a href="${esc(href)}">${label}</a>`;
 };
+// feat/coach-guide: an entry the coach added with only a name (draft: true) stays off the page until it has a line
+const DRAFT_LINES = { workExperience: (e) => [...list(e.achievements), e.description], projects: (e) => [...list(e.bullets), e.description], activities: (e) => [...list(e.bullets), e.description], volunteering: (e) => [...list(e.bullets), e.description] };
+const isDraft = (f, e) => !!(e && e.draft && !DRAFT_LINES[f](e).some((l) => str(l)));
+function withoutDrafts(resume) {
+  let r = resume || {};
+  for (const f of Object.keys(DRAFT_LINES)) if (Array.isArray(r[f]) && r[f].some((e) => isDraft(f, e))) r = { ...r, [f]: r[f].filter((e) => !isDraft(f, e)) };
+  return r;
+}
 // hidden sections: a copy of the resume without them (the section code stays the same)
 const HIDE = { summary: (r) => ({ ...r, professionalSummary: { ...(r.professionalSummary || {}), summary: '' } }), experience: (r) => ({ ...r, workExperience: [] }), education: (r) => ({ ...r, education: [], coursework: [] }), projects: (r) => ({ ...r, projects: [] }), skills: (r) => ({ ...r, skills: [] }), certifications: (r) => ({ ...r, certifications: [] }), languages: (r) => ({ ...r, languages: [] }), activities: (r) => ({ ...r, activities: [] }), volunteering: (r) => ({ ...r, volunteering: [] }), awards: (r) => ({ ...r, awards: [] }), achievements: (r) => ({ ...r, achievements: [] }) };
 
@@ -346,7 +354,7 @@ function groupedSkills(items) {
 }
 
 function body(resume, look = {}, verified) {
-  let r = resume || {};
+  let r = withoutDrafts(resume || {});
   for (const k of look.hidden || []) if (HIDE[k]) r = HIDE[k](r);
   if (look.sectionOrder && !Array.isArray(r.sectionOrder)) r = { ...r, sectionOrder: look.sectionOrder };
   const formatDate = look.dateFormat === 'mm/yyyy' ? formatDateMM : BASE_HELPERS.formatDate;
@@ -689,4 +697,5 @@ module.exports = {
   REGISTRY, TEMPLATE_IDS, OFFERED_IDS, COLLECTIONS, pageBox, measureScript, layoutKey,
   PALETTES, FONT_PAIRS, SIZES, DENSITY, MARGINS, HEADING_STYLES, SECTION_KEYS, MODEL_DEFAULT_COLOURS,
   LIBRARY, TEMPLATES, canonicalTemplate, templateOf, getDisplayLocation, formatDate, formatDateRange, customise, renderResumeHTML, renderCoverLetterHTML,
+  withoutDrafts,
 };

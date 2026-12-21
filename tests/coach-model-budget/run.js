@@ -89,9 +89,9 @@ const { check, fake, coll, reqS } = h;
   const d = await coach.spelling("A fourth line while the AI is down", { userId: "s1" });
   console.warn = w2;
   check("AI down: [] and not cached", d.length === 0 && (fake.STORE.get(coll("ResumeSpellCache")) || []).length === 2);
-  check("…logged by error name only", ww.length === 1 && /APIError/.test(ww[0]) && !/upstream/.test(ww[0]), ww);
+  check("…logged by error name only (one [ai] failure line after the retry, plus the spelling line)", ww.length === 2 && ww.some((l) => /^\[ai\] failure type=APIError model=\S+ route=spelling$/.test(l)) && ww.every((l) => /APIError/.test(l) && !/upstream/.test(l)), ww);
   down = false;
-  check("without a user: no AI call (the cap is per user)", (await coach.spelling("Text from nobody in particular", {})).length === 0 && calls === 3);
+  check("without a user: no AI call (the cap is per user)", (await coach.spelling("Text from nobody in particular", {})).length === 0 && calls === 4); // the AI-down call above retried once (2 calls)
 
   delete process.env.RATE_LIMIT_RESUME_AI_COACH_DAY_MAX;
   delete process.env.RATE_LIMIT_RESUME_SPELL_DAY_MAX;

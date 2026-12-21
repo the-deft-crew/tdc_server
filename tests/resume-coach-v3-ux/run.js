@@ -103,6 +103,8 @@ const keep = async (k, r) => { const s = r.json.data.suggestions; log(k, "studen
   r = await say("fresher", "I designed 12 Instagram posts in Canva for my brand management class");
   r = await say("fresher", "the class page got 300 likes");
   if (r.json.data.suggestions) r = await keep("fresher", r);
+  check("then skills, as a chip step (before the summary)", /skills/.test(last(r)) && r.json.data.chips.includes("skip"), last(r) + " " + JSON.stringify(r.json.data.chips));
+  for (let i = 0; i < 3 && /skills/.test(last(r)) && (r.json.data.suggestions || {}).kind !== "summary"; i++) r = await say("fresher", "skip");
   check("then the summary (offered: \"write my summary for me\")", (r.json.data.suggestions || {}).kind === "summary" || r.json.data.chips.includes("write my summary for me"), last(r) + " " + JSON.stringify(r.json.data.chips));
   check("…a summary from the kept lines only (\"write my summary for me\" or offered)", (r.json.data.suggestions || {}).kind === "summary" && r.json.data.suggestions.items.every((x) => /Ran a survey of 40 students/.test(x) && !/\b(?!40\b|12\b)\d+\b/.test(x)), JSON.stringify(r.json.data.suggestions));
   if ((r.json.data.suggestions || {}).kind === "summary") r = await keep("fresher", r);

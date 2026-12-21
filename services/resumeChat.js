@@ -21,6 +21,10 @@ const { numbersIn } = require("./resumeStudio/validator");
 const { resumeStrengthV2, trackOf, linesOf, projectContributionIn } = require("../utils/resumeRules");
 // coach v3 (flag resumeCoachV3, passed in by the route as ctx.v3): see the v3 section below
 const v3 = () => require("./resumeChatV3");
+// feat/coach-guide (coach v3 only): answers to the student's questions, "how to write this", one-line whys, checks on
+// answers, drafts, inline tips, the real before / after counts, the admin counts and the "AI is busy" path
+const guide = () => require("./coachGuide");
+const events = () => require("./coachEvents");
 
 class ChatError extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } }
 const str = (v, max = 600) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, max);
@@ -67,7 +71,7 @@ async function triage(text, question) {
   const looksEnglish = !URDU_SCRIPT.test(text) && !ROMAN_URDU.test(text);
   try {
     const out = await askJson("You read one chat answer a student gave to a resume question. Say what kind it is: \"answer\" (it answers or partly answers), \"question\" (they ask for help or an example), \"offtopic\" (unrelated to the question or to their resume), \"abusive\". Give the language (\"en\", \"ur\" for Urdu script, \"roman_ur\" for Urdu in Latin letters, or \"mixed\"). Translate it faithfully into plain English: keep every name, number and detail exactly, add nothing.",
-      { question, answer: text, format: { kind: "answer", language: "en", english: "..." } }, 400);
+      { question, answer: text, format: { kind: "answer", language: "en", english: "..." } }, 400, { route: "triage" });
     const kind = ["answer", "question", "offtopic", "abusive"].includes(out.kind) ? out.kind : "answer";
     const english = str(out.english, MAX_ANSWER) || (looksEnglish ? text : "");
     return { kind, language: str(out.language, 12) || (looksEnglish ? "en" : "mixed"), english };
@@ -105,7 +109,7 @@ async function pull(fields, ask, english, original, nameFields = []) {
   let out = {};
   try {
     out = await askJson(`From a student's answer (already in English), ${ask} Copy their words; leave a field empty ("" or []) if they didn't say it. Never add anything.`,
-      { answer: english, format: Object.fromEntries(fields.map((f) => [f, ARRAY_FIELDS.has(f) ? ["..."] : "..."])) }, 400);
+      { answer: english, format: Object.fromEntries(fields.map((f) => [f, ARRAY_FIELDS.has(f) ? ["..."] : "..."])) }, 400, { route: "extract" });
   } catch (e) { out = {}; }
   const said = saidIn(english);
   const named = nameIn(original || english, english);
@@ -156,8 +160,9 @@ const PLAN = {
 // feat/coach-v3-ux: the most valuable first (target → the best project → one more project, job or role → summary); what
 // follows comes after the question budget, when the student chooses "keep improving"
 const PLAN_V3 = {
-  fresher: ["contact", "target", "education", "projects", "experience", "summary", "skills", "activities", "discovery", "certifications", "awards", "languages"],
-  experienced: ["contact", "target", "experience", "education", "projects", "summary", "skills", "certifications", "awards", "languages"],
+  // feat/coach-guide: skills inside the core budget, just before the summary (almost every resume needs them)
+  fresher: ["contact", "target", "education", "projects", "experience", "skills", "summary", "activities", "discovery", "certifications", "awards", "languages"],
+  experienced: ["contact", "target", "experience", "education", "projects", "skills", "summary", "certifications", "awards", "languages"],
 };
 // feat/coach-v3-ux: v3's own short wording (two short lines at most, an e.g. the app shows in grey); V2 keeps QUESTIONS
 const QUESTIONS_V3 = {
@@ -325,7 +330,7 @@ function advance(st, resume, out) {
     }
     if (!st.topic) {
       // feat/coach-v3-ux: the question budget (fresher ~8, experienced ~10): then the student chooses
-      if (st.v3 && !st.extended && st.i < st.plan.length && (((st.qn || 0) >= ux().budgetOf(st) && st.plan[st.i] !== "summary") || (st.plan.indexOf("summary") >= 0 && st.i > st.plan.indexOf("summary")))) { st.resumeTo = { budget: true }; st.topic = "finish"; st.phase = "confirm"; out.messages.push("that's the key stuff done. want to finish now, or keep improving? you can come back anytime."); out.waiting = true; return; }
+      if (st.v3 && !st.extended && st.i < st.plan.length && (((st.qn || 0) >= ux().budgetOf(st) && st.plan[st.i] !== "summary" && st.plan[st.i] !== "skills") || (st.plan.indexOf("summary") >= 0 && st.i > st.plan.indexOf("summary")))) { st.resumeTo = { budget: true }; st.topic = "finish"; st.phase = "confirm"; out.messages.push("that's the key stuff done. want to finish now, or keep improving? you can come back anytime."); out.waiting = true; return; }
       if (st.i >= st.plan.length) { st.topic = "gaps"; continue; }
       st.topic = st.plan[st.i]; st.phase = null; st.entryId = null; st.facts = {}; st.originals = []; st.tries = 0;
     }
@@ -412,7 +417,7 @@ function focusGap(st, resume, g, out) {
       const question = phase === "years" && details
         ? `When did you start ${details}, and when did you finish or expect to finish? You can also say it is ongoing.`
         : phase === "grade" && details
-          ? `Optional: What CGPA, percentage or grade should I list for ${details}? You can skip this.`
+          ? (st.v3 ? `optional: your CGPA for ${details}? add it if it's 3.0 or above (e.g. 3.4/4), or say skip.` : `Optional: What CGPA, percentage or grade should I list for ${details}? You can skip this.`)
           : QUESTIONS[`education_${phase}`];
       return back("education", phase, question, { entryId: school ? String(school._id) : null });
     }
@@ -475,21 +480,55 @@ async function handleAnswer(st, doc, text, original, out) {
   if (t === "contact") {
     if (skip) { if (st.phase === "linkedin") st.askedLinkedin = true; else out.messages.push("employers need this to reach you, so i'll ask again later."); if (st.phase !== "linkedin") st.contactSkipped = (st.contactSkipped || 0) + 1; if (st.contactSkipped > 1 || st.phase === "linkedin") { nextTopic(st); } return; }
     const pi = doc.personalInfo || (doc.personalInfo = {});
-    if (st.phase === "email") { const m = original.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/); if (!m) return askAgain(st, out, "that didn't look like an email. type it like name@example.com"); pi.email = m[0].toLowerCase(); }
-    else if (st.phase === "phone") { const m = latinDigits(original).match(/\+?\d[\d\s-]{8,15}\d/); if (!m) return askAgain(st, out, "type the number with its digits, like 0300 1234567"); pi.phone = m[0].replace(/\s+/g, " ").trim(); }
+    // feat/coach-guide: an informal email gets one suggestion; "keep this one" keeps it
+    if (st.v3 && st.phase === "email" && st.pendingEmail && /^\s*(?:keep(?: this one| it| mine)?|yes|ok|okay|use it|use this one|haan|ji)\s*[.!]*\s*$/i.test(original)) { pi.email = st.pendingEmail; delete st.pendingEmail; doc.markModified("personalInfo"); st.phase = null; return; }
+    if (st.phase === "email") {
+      const m = original.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/); if (!m) return askAgain(st, out, "that didn't look like an email. type it like name@example.com");
+      if (st.v3 && !st.emailWarned && guide().emailCheck(m[0]).informal) {
+        st.emailWarned = true; st.pendingEmail = m[0].toLowerCase(); st.chipsNow = ["keep this one"];
+        out.messages.push(`"${st.pendingEmail}" looks informal for job applications. use a simple name-based email, like ${guide().emailSuggestion(pi.firstName, pi.lastName)}. send a new one, or tap "keep this one".`); out.waiting = true; return;
+      }
+      delete st.pendingEmail; pi.email = m[0].toLowerCase();
+    }
+    else if (st.phase === "phone") { const m = latinDigits(original).match(/\+?\d[\d\s-]{8,15}\d/); if (!m) return askAgain(st, out, "type the number with its digits, like 0300 1234567"); pi.phone = st.v3 ? guide().phoneNormal(m[0]) : m[0].replace(/\s+/g, " ").trim(); }
     else if (st.phase === "linkedin") { const m = original.match(/(https?:\/\/)?([a-z]{2,3}\.)?linkedin\.com\/[^\s,]+/i); if (!m) return askAgain(st, out, "paste the link (linkedin.com/in/…), or say skip"); pi.linkedin = m[0]; st.askedLinkedin = true; }
-    else if (st.phase === "name") { const f = await pull(["firstName", "lastName"], "pull out the student's first name and last name.", text, original, ["firstName", "lastName"]); if (!f.firstName) return askAgain(st, out, "what's your full name, in English letters?"); pi.firstName = f.firstName; pi.lastName = f.lastName || pi.lastName || ""; }
-    else if (st.phase === "city") { const f = await pull(["city"], "pull out the city they live in.", text, original, ["city"]); if (!f.city) return askAgain(st, out, "which city? (e.g. Lahore)"); pi.city = f.city; }
+    else if (st.phase === "name") { const f = await pull(["firstName", "lastName"], "pull out the student's first name and last name.", text, original, ["firstName", "lastName"]); if (!f.firstName) return askAgain(st, out, "what's your full name, in English letters?"); pi.firstName = st.v3 ? guide().nameCase(f.firstName) : f.firstName; pi.lastName = (st.v3 ? guide().nameCase(f.lastName || "") : f.lastName) || pi.lastName || ""; }
+    else if (st.phase === "city") { const f = await pull(["city"], "pull out the city they live in.", text, original, ["city"]); if (!f.city) return askAgain(st, out, "which city? (e.g. Lahore)"); pi.city = st.v3 ? guide().cityOf(f.city) : f.city; }
     doc.markModified("personalInfo");
     st.phase = null; return;
   }
   if (t === "target") {
     if (skip) { delete st.summaryAfterTarget; nextTopic(st); return; }
-    const f = await pull(["targetRole"], "pull out the job or internship the student wants next.", text, original);
+    if (st.v3 && st.phase === "confirm_fit") {
+      if (/^\s*keep\b/i.test(original) || YES_RE.test(original)) { delete st.fitChoices; nextTopic(st); return; }
+      const pick = list(st.fitChoices).find((x) => x.toLowerCase() === str(original).toLowerCase());
+      delete st.fitChoices;
+      if (pick) { doc.set("targetJob.jobTitle", pick); doc.targetJobs = [{ jobTitle: pick }]; out.cards.push({ section: "target", field: "targetJob", entryId: null, title: `aiming for: ${pick}`, lines: [] }); nextTopic(st); return; }
+      st.phase = "ask";
+    }
+    const pickChip = st.v3 && list(st.roleChoices).find((x) => x.toLowerCase() === str(original).toLowerCase());
+    const f = pickChip ? { targetRole: pickChip } : await pull(["targetRole"], "pull out the job or internship the student wants next.", text, original);
+    // feat/coach-guide: "any job" / "something in marketing" is too wide: 3 roles from the role kits, their entries and degree
+    if (st.v3 && !pickChip && (guide().vagueTarget(original) || guide().vagueTarget(text) || guide().vagueTarget(f.targetRole))) {
+      const sug = guide().roleSuggestions(plainOf(doc), "", `${text} ${f.targetRole || ""}`);
+      if ((st.tries += 1) > 2) return askAgain(st, out, "");
+      st.roleChoices = sug.map((x) => x.title); st.chipsNow = [...st.roleChoices];
+      out.messages.push(`"${str(original, 60)}" is too wide for a resume: a recruiter looks for one clear role. pick one, or type your own: ${sug.map((x) => `${x.title} (${x.line})`).join("; ")}.`);
+      out.waiting = true; return;
+    }
+    delete st.roleChoices;
     if (!f.targetRole) return askAgain(st, out, "which job or internship? one or two words is fine (e.g. \"HR intern\")");
     doc.set("targetJob.jobTitle", f.targetRole);
     doc.targetJobs = [{ jobTitle: f.targetRole }];
     out.cards.push({ section: "target", field: "targetJob", entryId: null, title: `aiming for: ${f.targetRole}`, lines: [] });
+    if (st.v3 && !st.summaryAfterTarget && guide().targetMisfit(f.targetRole, plainOf(doc))) {
+      const sug = guide().roleSuggestions(plainOf(doc), f.targetRole);
+      if (sug.length) {
+        st.phase = "confirm_fit"; st.fitChoices = sug.map((x) => x.title); st.chipsNow = [`keep ${f.targetRole}`, ...st.fitChoices];
+        out.messages.push(`noted. your degree reads closer to ${sug.map((x) => x.title).join(", ")}. keep "${f.targetRole}", or tap one to switch.`);
+        out.waiting = true; return;
+      }
+    }
     if (st.summaryAfterTarget) {
       delete st.summaryAfterTarget;
       st.topic = "summary";
@@ -506,6 +545,8 @@ async function handleAnswer(st, doc, text, original, out) {
       if (skip) { out.messages.push("education is the first thing a recruiter checks, so we need it."); return askAgain(st, out, QUESTIONS.education_study); }
       const f = await pull(["programme", "university", "year"], "pull out the programme (degree / subject), the university or college, and the year or semester.", text, original, ["university"]);
       if (!f.programme && !f.university) return askAgain(st, out, "what is the degree, and which university or college? (e.g. \"BS Computer Science at FAST\")");
+      if (st.v3 && f.programme) f.programme = guide().degreeNormal(f.programme);
+      if (st.v3) { const bad = guide().yearsCheck(datesIn(text, original)); if (bad) return askAgain(st, out, bad); }
       const same = (st.focus && entryOf(doc, "education", st.entryId)) || list(doc.education).find((e) => f.university && str(e.institution).toLowerCase() === f.university.toLowerCase());
       if (same) { if (!str(same.institution) && f.university) same.institution = f.university; if (!str(same.degree) && f.programme) same.degree = f.programme; st.entryId = String(same._id); }
       else { doc.education.push({ institution: f.university || "", degree: f.programme || "" }); st.entryId = String(doc.education[doc.education.length - 1]._id); } // no "current" unless they say so
@@ -520,7 +561,7 @@ async function handleAnswer(st, doc, text, original, out) {
       if (skip) { st.phase = null; return; }
       const f = await pull(["programme"], "pull out the degree or programme (e.g. BBA, BS Computer Science).", text, original);
       if (!f.programme) return askAgain(st, out, "which degree? one or two words is fine (e.g. \"BBA\")");
-      e.degree = f.programme;
+      e.degree = st.v3 ? guide().degreeNormal(f.programme) : f.programme;
       out.cards.push(cardOf("education", e));
       st.phase = null; return;
     }
@@ -533,11 +574,13 @@ async function handleAnswer(st, doc, text, original, out) {
       out.cards.push(cardOf("education", e));
       st.phase = null; return;
     }
-    if (st.phase === "years") { st.askedYears = true; if (skip) { st.phase = null; return; } const d = datesIn(text, original); if (!d.startDate && !d.endDate) return askAgain(st, out, "type the years, like \"2022 – 2026\""); Object.assign(e, d); if (d.endDate) e.current = false; out.cards.push(cardOf("education", e)); st.phase = null; return; }
+    if (st.phase === "years") { st.askedYears = true; if (skip) { st.phase = null; return; } const d = datesIn(text, original); if (!d.startDate && !d.endDate) return askAgain(st, out, "type the years, like \"2022 – 2026\""); if (st.v3) { const bad = guide().yearsCheck(d); if (bad) return askAgain(st, out, bad); } Object.assign(e, d); if (d.endDate) e.current = false; out.cards.push(cardOf("education", e)); st.phase = null; return; }
     if (st.phase === "grade") {
       if (skip) { nextTopic(st); return; }
       const grade = latinDigits(original).trim().match(/^(?:my\s+)?(?:(?:cgpa|gpa|grade|marks)\s*(?:is|:)?\s*)?(\d{1,3}(?:\.\d{1,2})?\s*(?:\/\s*\d{1,3}(?:\.\d{1,2})?|%)?|[A-F][+-]?|(?:first|second|third) division)[.!]?$/i);
       if (!grade) return askAgain(st, out, "Enter a CGPA, percentage or grade, such as 3.5/4, 85% or A, or say skip.");
+      // feat/coach-guide: below 3.0 (or 70%) a grade usually doesn't help: left off, with a note
+      if (st.v3 && guide().gradeCheck(grade[1]) === "low") { out.messages.push("thanks. below 3.0 a CGPA usually doesn't help, so i've left it off. you can add it in the builder anytime."); nextTopic(st); return; }
       e.grade = grade[1].replace(/\s*\/\s*|\s*%/g, (match) => match.trim());
       out.cards.push({ ...cardOf("education", e), entryId: null, lines: [`Grade: ${e.grade}`] });
       nextTopic(st);
@@ -622,13 +665,14 @@ async function detour(st, doc, section, english, original, out) {
     if (!name) return askAgain(st, out, "nice, a project! what was it, and what did you make?");
     // feat/coach-v3-ux: it already says what they did: the normal project steps (result, challenges, the rewrite)
     if (list(f.did).length && str(f.name)) { st.phase = "entry"; st.asked = 0; return entryAnswer(st, doc, english, original, out, false, nameIn(original, english)); }
-    doc.projects.push({ name: name.charAt(0).toUpperCase() + name.slice(1), description: "", technologies: list(f.tools) });
+    doc.projects.push({ name: name.charAt(0).toUpperCase() + name.slice(1), description: "", technologies: list(f.tools), ...(st.v3 ? { draft: true } : {}) });
     st.entryId = String(doc.projects[doc.projects.length - 1]._id);
     st.field = "projects";
     st.facts = { name, organisation: name, role: "", did: list(f.did), tools: list(f.tools) };
     st.asked = 1;
     out.cards.push(cardOf("projects", entryOf(doc, "projects", st.entryId)));
     st.phase = "did";
+    if (st.v3) nameOnlyWarning(st, out);
     out.messages.push(`nice, i've added that to your projects. what did you build, and who was it for?`);
     out.waiting = true;
     return;
@@ -690,7 +734,14 @@ function projectToolsToConfirm(resume) {
 
 function askAgain(st, out, text) {
   st.tries += 1;
-  if (st.tries > 2) { if (st.review && st.activeGap) st.deferredGaps = [...new Set([...list(st.deferredGaps), st.activeGap])]; out.messages.push("let's leave that for now. we'll come back to it."); nextTopic(st); return; }
+  // feat/coach-guide: v3 leaves it after 2 unclear answers (saying what's missing and how to add it later)
+  if (st.tries > (st.v3 ? 1 : 2)) {
+    if (st.review && st.activeGap) st.deferredGaps = [...new Set([...list(st.deferredGaps), st.activeGap])];
+    const g = st.v3 && guide().GUIDES[guide().sectionOf(st.topic)];
+    out.messages.push(g ? `let's leave that for now. still missing: ${g.missing}. you can add it later: open the builder and tap it under what's missing.` : "let's leave that for now. we'll come back to it.");
+    if (st.v3) events().record("skipped", { key: `${st.topic || "other"}:unclear`, ...whoOf(st) });
+    nextTopic(st); return;
+  }
   out.messages.push(text);
   out.waiting = true;
 }
@@ -720,6 +771,7 @@ async function entryAnswer(st, doc, text, original, out, skip, named) {
     if (!title) return askAgain(st, out, E.again);
     const entry = t === "projects" ? { name: f.name.charAt(0).toUpperCase() + f.name.slice(1), description: "", technologies: list(f.tools) }
       : t === "experience" ? { company: f.organisation || "", position: f.role || "", achievements: [], ...datesIn(text, original) } : { organisation: f.organisation || "", role: f.role || "", bullets: [], ...datesIn(text, original) };
+    if (st.v3) entry.draft = true; // feat/coach-guide: off the PDF until it has a line (kept lines clear it)
     doc[E.field].push(entry);
     st.entryId = String(doc[E.field][doc[E.field].length - 1]._id);
     st.field = E.field;
@@ -728,7 +780,7 @@ async function entryAnswer(st, doc, text, original, out, skip, named) {
     st.asked += 1;
     out.cards.push(cardOf(E.field, entryOf(doc, E.field, st.entryId)));
     st.phase = t !== "projects" && !(entry.startDate || entry.current) ? "dates" : "did";
-    if (st.phase === "did" && (t === "projects" ? !factsFor(st).length : thin(st.facts.did))) { out.messages.push(st.v3 ? await v3().ownQuestion(st, plainOf(doc), out, t === "projects" ? projectQuestionFor(st, st.facts.name) : QUESTIONS.did) : t === "projects" ? projectQuestionFor(st, st.facts.name) : QUESTIONS.did); out.waiting = true; return; }
+    if (st.phase === "did" && (t === "projects" ? !factsFor(st).length : thin(st.facts.did))) { if (st.v3) nameOnlyWarning(st, out); out.messages.push(st.v3 ? await v3().ownQuestion(st, plainOf(doc), out, t === "projects" ? projectQuestionFor(st, st.facts.name) : QUESTIONS.did) : t === "projects" ? projectQuestionFor(st, st.facts.name) : QUESTIONS.did); out.waiting = true; return; }
     if (st.phase === "dates") { out.messages.push(QUESTIONS.dates); out.waiting = true; return; }
     return followUp(st, doc, out);
   }
@@ -737,8 +789,15 @@ async function entryAnswer(st, doc, text, original, out, skip, named) {
   if (st.phase === "dates") {
     if (!skip) { const d = datesIn(text, original); if (!d.startDate && !d.current) return askAgain(st, out, "type it like \"Jun 2024 – Aug 2024\", or say skip"); Object.assign(e, d); }
     st.phase = "did";
-    if (thin(st.facts.did)) { out.messages.push(QUESTIONS.did); out.waiting = true; return; }
+    if (thin(st.facts.did)) { if (st.v3) nameOnlyWarning(st, out); out.messages.push(QUESTIONS.did); out.waiting = true; return; }
     return followUp(st, doc, out);
+  }
+  if (st.phase === "did" && st.v3 && /^\s*later\s*[.!]*\s*$/i.test(original)) {
+    out.messages.push("ok, it's saved as a draft: it won't show on your resume until it has a line on what you did. you can finish it from what's missing.");
+    return afterEntry(st, doc, out);
+  }
+  if (st.phase === "did" && st.v3 && /^\s*add(?: it| one)? now\s*[.!]*\s*$/i.test(original)) {
+    out.messages.push(t === "projects" ? projectQuestionFor(st, st.facts.name) : QUESTIONS.did); out.waiting = true; return;
   }
   if (st.phase === "did") {
     if (skip && t === "projects" && !factsFor(st).length) {
@@ -776,6 +835,13 @@ async function entryAnswer(st, doc, text, original, out, skip, named) {
   if (st.phase === "challenge" && st.v3) { await v3().challengeAnswer(st, doc, text, original, out, skip, { pull }); return followUp(st, doc, out, true); }
   if (st.phase === "keep") { out.messages.push("keep the lines you like above, then tap \"next\"."); out.waiting = true; return; }
   nextTopic(st);
+}
+// feat/coach-guide: an entry with only a name: say so right away, with "add now" / "later"
+function nameOnlyWarning(st, out) {
+  if (list(st.warnedDraft).includes(st.entryId)) return;
+  st.warnedDraft = [...list(st.warnedDraft), st.entryId].slice(-20);
+  st.chipsNow = ["add now", "later"];
+  out.messages.push("a recruiter will skip an entry with just a name: add one line on what you did?");
 }
 const onlyTeamClaim = (text) => /\b(?:we|our team|our group|the team|the group)\b/i.test(text) &&
   !/\b(?:I|my contribution|my part|my role)\b/i.test(text);
@@ -887,6 +953,29 @@ async function load(userId, resumeId) {
   return { doc, session };
 }
 function publicState(st) { return { topic: st.topic, phase: st.phase, entryId: st.entryId || null, track: st.track }; }
+// feat/coach-guide: what the resume holds, for the finish screen's real before / after (a draft with no line isn't counted)
+const ENTRY_FIELDS = ["education", "workExperience", "projects", "activities", "volunteering", "certifications", "awards", "languages"];
+function countsOf(r) {
+  const c = { bullets: 0, skills: list(r && r.skills).filter((s) => str(s && s.name)).length, summary: str(r && r.professionalSummary && r.professionalSummary.summary).length >= 60 ? 1 : 0 };
+  for (const f of ENTRY_FIELDS) {
+    const xs = list(r && r[f]).filter((e) => e && !(e.draft && !entryLines(f, e).length));
+    c[f] = xs.length;
+    c.bullets += xs.reduce((n, e) => n + entryLines(f, e).length, 0);
+  }
+  return c;
+}
+function entryLines(f, e) {
+  if (f === "workExperience") return [...list(e.achievements), ...str(e.description, 4000).split("\n")].map((l) => str(l)).filter(Boolean);
+  if (f === "activities" || f === "volunteering") return [...list(e.bullets), ...str(e.description, 4000).split("\n")].map((l) => str(l)).filter(Boolean);
+  if (f === "projects") return [...list(e.bullets), ...str(e.description, 4000).split("\n")].map((l) => str(l)).filter(Boolean);
+  return [];
+}
+// the admin counts' filters: the university (a name) and the target role's kit (never the role as typed)
+function whoOf(st) { return { university: str(st.university, 120), role: str(st.roleKit, 20) }; }
+function noteWho(st, plain) {
+  st.university = str((list(plain.education)[0] || {}).institution, 120);
+  try { const kit = require("../utils/roleKits").kitFor(require("../utils/resumeQualityV3").targetRoleOf(plain)); st.roleKit = kit ? kit.key : ""; } catch (e) { st.roleKit = ""; }
+}
 async function finish(doc, session, st, out) {
   if (out.needSummary) { delete out.needSummary; await writeSummary(st, doc, out); }
   if (!out.waiting && !out.done && !out.suggestions) advance(st, plainOf(doc), out);
@@ -904,21 +993,43 @@ async function finish(doc, session, st, out) {
   // feat/coach-v3-ux: "question n of ~8": counted once per new question
   if (st.v3 && !out.done && out.messages.length && st.topic && !["finish", "done", "gaps"].includes(st.topic) && st.phase !== "keep" && st.phase !== "keep_summary") {
     const key = `${st.topic}:${st.phase}:${st.entryId || ""}`;
-    if (key !== st.lastQKey) { st.qn = (st.qn || 0) + 1; st.lastQKey = key; }
+    // feat/coach-guide: the skills step (inside the budget now) counts as one question, however many chips it takes
+    if (key !== st.lastQKey) { if (st.topic !== "skills" || !st.qnSkills) st.qn = (st.qn || 0) + 1; if (st.topic === "skills") st.qnSkills = true; st.lastQKey = key; }
   }
   // fix/coach-v3-flow: never the exact same question twice in a row (rephrased with an example and "skip")
-  let prevQ = ([...list(session.messages)].reverse().find((m) => m.from === "tdc" && !m.card) || {}).text || "";
-  if (st.v3) out.messages = out.messages.map((t) => { const next = prevQ && sameQuestion(t, prevQ) ? rephrase(st, t) : t; prevQ = next; return tdcVoice(next); });
-  const fresh = [...out.cards.filter(Boolean).map((c) => ({ from: "tdc", text: c.section === "known" ? c.title : `added to ${c.section} ✓`, card: c, at: now })), ...out.messages.map((t) => ({ from: "tdc", text: t, at: now }))];
+  let prevQ = ([...list(session.messages)].reverse().find((m) => m.from === "tdc" && !m.card && !m.guide && !m.tip) || {}).text || "";
+  out.messages = out.messages.filter((t) => str(t));
+  if (st.v3 && out.noRephrase) out.messages = out.messages.map((t) => tdcVoice(t));
+  else if (st.v3) out.messages = out.messages.map((t) => { const next = prevQ && sameQuestion(t, prevQ) ? rephrase(st, t) : t; prevQ = next; return tdcVoice(next); });
+  // feat/coach-guide: a section's first question comes with one line on why it matters
+  if (st.v3 && !out.done && out.messages.length && st.topic && !["finish", "done", "gaps"].includes(st.topic) && st.phase !== "keep" && st.phase !== "keep_summary") {
+    const sec = guide().sectionOf(st.topic);
+    if (sec && !list(st.whySaid).includes(sec)) { st.whySaid = [...list(st.whySaid), sec]; out.messages.splice(out.messages.length - 1, 0, guide().whyLine(st.topic)); }
+  }
+  const plainNow = plainOf(doc);
+  // feat/coach-guide: one inline tip after an answer that added something, about that section (each tip once)
+  let tipMsg = null;
+  const lastCard = st.v3 && !out.done ? [...out.cards].reverse().find((c) => c && c.section !== "known" && c.section !== "target") : null;
+  if (lastCard && !st.chipsNow) { // not next to a choice the student has to make (the name-only warning, role chips)
+    const rep = strengthOf(st, plainNow);
+    const tip = [...list(rep.gaps), ...list(rep.suggestions)].find((g) => g && g.section !== "page" && (g.section === lastCard.section || (g.entryId && lastCard.entryId && String(g.entryId) === String(lastCard.entryId))) && !list(st.tipsShown).includes(`${g.key}:${g.entryId || ""}`));
+    if (tip) { st.tipsShown = [...list(st.tipsShown), `${tip.key}:${tip.entryId || ""}`].slice(-40); tipMsg = { from: "tdc", text: `tip: ${str(tip.text, 160)}${tip.why ? ` (${str(tip.why, 160)})` : ""}`, tip: { key: tip.key, entryId: tip.entryId || null, text: str(tip.text, 160), why: str(tip.why || "", 200) }, at: now }; }
+  }
+  const guideMsgs = list(out.guideMsgs).map((m) => ({ from: "tdc", at: now, ...m }));
+  const fresh = [...out.cards.filter(Boolean).map((c) => ({ from: "tdc", text: c.section === "known" ? c.title : `added to ${c.section} ✓`, card: c, at: now })), ...(tipMsg ? [tipMsg] : []), ...guideMsgs, ...out.messages.map((t) => ({ from: "tdc", text: t, at: now }))];
   session.messages = [...list(session.messages), ...fresh].slice(-300);
   session.state = { ...st, pending: out.suggestions || null };
   session.done = st.topic === "done";
+  const plain = plainOf(doc);
+  const quality = st.v3 ? v3().qualityOf(plain, spellOf(st, plain)) : null;
+  // feat/coach-guide: the admin counts (once per chat)
+  if (st.v3 && session.done && !st.evFinished) { st.evFinished = true; noteWho(st, plain); events().record("finished", { ...whoOf(st), scoreBefore: typeof st.scoreStart === "number" ? st.scoreStart : quality.score, scoreAfter: quality.score, questions: Number(st.qn) || 0 }); }
+  session.state = { ...st, pending: out.suggestions || null };
   session.markModified("messages"); session.markModified("state");
   await session.save();
-  const plain = plainOf(doc);
   const res = { messages: fresh, suggestions: out.suggestions || null, state: publicState(st), done: session.done, gaps: strengthOf(st, plain).gaps.filter((g) => g.section !== "page"), notApplicable: notApplicable(plain), resume: plain };
   if (st.v3) {
-    res.quality = v3().qualityOf(plain, spellOf(st, plain));
+    res.quality = quality;
     Object.assign(res, uxOf(st, plain, res.quality, session, res.gaps));
   }
   return res;
@@ -956,9 +1067,14 @@ async function start(userId, resumeId, { topic, entryId, alt, review } = {}, ctx
   // fix/coach-v3-flow: a fresh chat starts from what tdc already knows (the account and profile fill only empty fields),
   // shows it ("here's what i already have", each item editable) and then asks only for what's missing
   if (st.v3 && typeof st.scoreStart !== "number") st.scoreStart = v3().qualityOf(plainOf(doc), []).score; // feat/coach-v3-ux: "before" on the finish screen
+  if (st.v3 && !st.baseline) st.baseline = countsOf(plainOf(doc)); // feat/coach-guide: "what was added" = now minus this
+  if (st.v3 && !st.evStarted) { st.evStarted = true; noteWho(st, plainOf(doc)); events().record("started", whoOf(st)); }
   if (st.v3 && !list(session.messages).length && !st.knownShown) {
     const known = require("./resumeChatKnown");
     known.prefill(doc, await known.profileFacts(userId));
+    // feat/coach-guide: a name typed all in lower (or upper) case on the account gets proper capitals on the resume
+    const pi0 = doc.personalInfo || {};
+    for (const k of ["firstName", "lastName"]) { const v = pi0[k]; if (v && guide().nameCase(v) !== v) { doc.set(`personalInfo.${k}`, guide().nameCase(v)); } }
     const card = known.knownCard(plainOf(doc));
     st.knownShown = true;
     if (card) { out.cards.push(card); out.messages.push("here's what i already have. tap edit on anything that's wrong: i'll only ask about what's missing."); }
@@ -1029,14 +1145,26 @@ const ALT_SECTION = [[/\b(society|club|team|captain|volunteer|ngo|drive|class re
 
 /** the student's answer (typed, or speak mode's text) */
 async function say(userId, resumeId, raw, ctx = {}) {
-  const original = str(raw, 5000);
+  return events().run(() => sayTurn(userId, resumeId, raw, ctx));
+}
+const BUSY_ROUTES = ["triage", "extract"];
+async function sayTurn(userId, resumeId, raw, ctx = {}) {
+  let original = str(raw, 5000);
   const { doc, session } = await load(userId, resumeId);
   const st = withCtx({ ...initialState(plainOf(doc)), ...(session.state || {}) }, ctx);
   delete st.pending;
+  delete st.chipsNow;
+  if (st.v3 && !st.baseline) st.baseline = countsOf(plainOf(doc));
+  // feat/coach-guide: the answer kept when the AI was busy: "try again" sends it again
+  const typed = original;
+  if (st.v3 && st.pendingAnswer) { if (/^\s*(?:try again|retry|again)\s*[.!]*\s*$/i.test(original)) original = st.pendingAnswer; delete st.pendingAnswer; }
+  const stBefore = st.v3 ? JSON.parse(JSON.stringify(st)) : null;
+  const plainBefore = st.v3 ? plainOf(doc) : null;
+  if (st.v3 && st.topic && SKIP_RE.test(original)) events().record("skipped", { key: `${st.topic}${st.phase ? `:${st.phase}` : ""}`, ...whoOf(st) });
   const out = { messages: [], cards: [], suggestions: null, ctx: { ...ctx, userId } };
-  const lastQ = [...list(session.messages)].reverse().find((m) => m.from === "tdc" && !m.card);
-  const question = lastQ ? lastQ.text : "";
-  const me = { from: "me", text: original.slice(0, 1500), at: new Date() };
+  const lastQ = [...list(session.messages)].reverse().find((m) => m.from === "tdc" && !m.card && !m.guide && !m.answer && !m.tip);
+  const question = lastQ ? String(lastQ.text || "").replace(/^back to your resume: /i, "") : "";
+  const me = { from: "me", text: typed.slice(0, 1500), at: new Date() };
   session.messages = [...list(session.messages), me];
   // fix/coach-v3-flow: never the same question again as it was: rephrased, with an example and "skip"
   const repeat = (prefix) => { out.messages.push(`${prefix}${question ? ` ${st.v3 ? rephrase(st, question) : question}` : ""}`.trim()); out.waiting = true; };
@@ -1050,6 +1178,15 @@ async function say(userId, resumeId, raw, ctx = {}) {
     else { out.messages.push("say \"finish\" to end for now, or \"keep going\" to carry on."); out.waiting = true; }
   }
   else if (FINISH_RE.test(original) && st.topic !== "done") askFinish(st, out, "", question);
+  else if (st.v3 && guide().GUIDE_RE.test(original) && st.topic && !["finish", "done"].includes(st.topic)) {
+    // feat/coach-guide: "how to write this": what good looks like, a weak and a strong example; then the same question
+    const c = guide().guideCard(st.topic === "gaps" ? null : st.topic, plainOf(doc));
+    out.guideMsgs = [{ text: guide().cardText(c), guide: c }];
+    if (question) out.messages.push(question);
+    out.noRephrase = true; out.waiting = true;
+    if (st.phase === "keep" || st.phase === "keep_summary") out.suggestions = (session.state || {}).pending || null;
+  }
+  else if (st.v3 && st.topic && !["finish", "done"].includes(st.topic) && st.phase !== "keep" && st.phase !== "keep_summary" && guide().isQuestion(original)) await answerQuestion(st, doc, original, question, out, userId);
   else if (SKIP_RE.test(original) && st.activeGap && (st.review || st.v3 || st.topic === "education" && st.phase === "grade") && st.phase !== "keep" && st.phase !== "keep_summary") {
     // fix/coach-v3-flow: "no" to a whole missing section = I don't have this (not applicable), not a red flag
     const none = ENTRY[st.topic] && st.phase === "entry" && !st.entryId;
@@ -1091,6 +1228,7 @@ async function say(userId, resumeId, raw, ctx = {}) {
     if (tri.kind === "abusive") repeat("let's keep it friendly so i can help with your resume.");
     else if (offPlan && info !== st.topic) await detour(st, doc, info, tri.english || original, original, out);
     else if (tri.kind === "offtopic") repeat(st.v3 ? "that's not something i can help with here, but i'd love to help with your resume." : "i can only help with your resume here.");
+    else if (tri.kind === "question" && st.v3 && st.topic && !["finish", "done"].includes(st.topic)) await answerQuestion(st, doc, original, question, out, userId);
     else if (tri.kind === "question") repeat(`good question. here's an example: ${exampleFor(st)}.`);
     else if (!tri.english && !SKIP_RE.test(original)) repeat("i couldn't read that. could you say it again, in English or Roman Urdu?");
     else if (st.topic === "alt") {
@@ -1110,8 +1248,38 @@ async function say(userId, resumeId, raw, ctx = {}) {
       await handleAnswer(st, doc, tri.english || original, original, out);
     }
   }
+  // nothing was saved (the resume is untouched, no lines to keep) and reading the answer failed: say so, keep the answer
+  if (st.v3 && events().failed().some((r) => BUSY_ROUTES.includes(r)) && !doc.isModified() && !out.cards.filter(Boolean).length && !out.suggestions && !out.done && !list(out.guideMsgs).length) {
+    return busyReply(doc, session, stBefore, plainBefore, original, me, userId);
+  }
   const res = await finish(doc, session, st, out);
   return { ...res, messages: res.messages };
+}
+// feat/coach-guide: the AI failed twice (logged, counted): nothing is saved, the answer is kept for "try again"
+async function busyReply(doc, session, st, plain, original, me, userId) {
+  const now = new Date();
+  const msg = { from: "tdc", text: "our AI is busy right now. i saved your answer: tap \"try again\" in a minute.", at: now };
+  st.pendingAnswer = original;
+  st.chipsNow = ["try again"];
+  session.messages = [...list(session.messages), me, msg].slice(-300);
+  session.state = { ...st, pending: (session.state || {}).pending || null };
+  session.markModified("messages"); session.markModified("state");
+  await session.save();
+  events().record("busy", { route: "chat" });
+  const res = { messages: [msg], suggestions: null, state: publicState(st), done: !!session.done, gaps: strengthOf(st, plain).gaps.filter((g) => g.section !== "page"), notApplicable: notApplicable(plain), resume: plain, busy: true };
+  res.quality = v3().qualityOf(plain, spellOf(st, plain));
+  Object.assign(res, uxOf(st, plain, res.quality, session, res.gaps));
+  return res;
+}
+// feat/coach-guide: the student asked something: a short answer (AI within the daily cap, or the stored mini-guide),
+// then the same question again. Counted by topic only.
+async function answerQuestion(st, doc, original, question, out, userId) {
+  const plain = plainOf(doc);
+  const a = await guide().answer(original, { topic: st.topic === "gaps" ? null : st.topic, resume: plain, userId, onCap: () => events().capHit("guide_answer"), onFallback: () => events().fallback("guide_answer") });
+  events().record("asked", { key: guide().questionTopic(original), ...whoOf(st) });
+  out.guideMsgs = [{ text: `${a.text}${a.example ? ` example: "${a.example}"` : ""}`, answer: { text: a.text, example: a.example || "", source: a.source } }];
+  if (question) out.messages.push(`back to your resume: ${question}`);
+  out.noRephrase = true; out.waiting = true;
 }
 // fix/coach-v3-flow: the tdc voice for every v3 coach line: sentences start lower case and "I" is "i", as in the rest
 // of the app. Quoted text (examples, the student's own words) and acronyms (CV, CGPA, BBA) are left as they are; so are
@@ -1167,6 +1335,7 @@ async function keep(userId, resumeId, { entryId, lines, originals, kind } = {}, 
   const e = entryOf(doc, field, id);
   if (!e) throw new ChatError(404, "ENTRY_GONE", "that entry isn't on your resume any more");
   const replace = st.v3 && pending.replace && !pending.replaced;
+  if (e.draft) e.draft = false; // feat/coach-guide: it has a line now, so it shows on the resume
   if (field === "workExperience") { e.achievements = [...(replace ? [] : list(e.achievements)), ...kept]; if (replace) e.description = ""; }
   else if (field === "activities" || field === "volunteering") { e.bullets = [...(replace ? [] : list(e.bullets)), ...kept]; if (replace) e.description = ""; }
   else if (field === "projects") { e.description = [replace ? "" : str(e.description), ...kept].filter(Boolean).join("\n"); if (replace) e.bullets = []; }
@@ -1197,5 +1366,5 @@ async function next(userId, resumeId, ctx = {}) {
 }
 
 module.exports = {
-  strengthOf, minimumMet, spellKey, start, say, keep, next, ChatError, SKIP_RE, YES_RE, ABUSE_RE, triage, datesIn, keepOriginal, nameIn, numbersOk, PLAN, PLAN_V3, str, list, plainOf, cardOf, entryOf, QUESTIONS, ENTRY,
+  strengthOf, minimumMet, spellKey, start, say, keep, next, ChatError, countsOf, SKIP_RE, YES_RE, ABUSE_RE, triage, datesIn, keepOriginal, nameIn, numbersOk, PLAN, PLAN_V3, str, list, plainOf, cardOf, entryOf, QUESTIONS, ENTRY,
   FINISH_RE, resumeInfoIn, _triage: triage, _resumeInfoIn: resumeInfoIn };
