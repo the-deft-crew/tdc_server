@@ -62,6 +62,17 @@ function matchCond(vals, cond) {
       case "$size": return vals.some((v) => Array.isArray(v) && v.length === arg);
       case "$elemMatch": return vals.some((v) => Array.isArray(v) && v.some((el) => matches(el, arg)));
       case "$not": return !matchCond(vals, arg);
+      case "$geoWithin": { // feat/jobs-near-me: { $centerSphere: [[lng, lat], radians] } on a GeoJSON Point, as MongoDB
+        if (!isPlain(arg) || !Array.isArray(arg.$centerSphere)) throw new Error("fake-mongo: only $geoWithin.$centerSphere");
+        const [[lng, lat], r] = arg.$centerSphere;
+        const rad = (d) => (d * Math.PI) / 180;
+        return vals.some((v) => {
+          const c = v && v.type === "Point" && Array.isArray(v.coordinates) ? v.coordinates : null;
+          if (!c) return false;
+          const h = Math.sin(rad(c[1] - lat) / 2) ** 2 + Math.cos(rad(lat)) * Math.cos(rad(c[1])) * Math.sin(rad(c[0] - lng) / 2) ** 2;
+          return 2 * Math.asin(Math.min(1, Math.sqrt(h))) <= r;
+        });
+      }
       case "$type": { if (arg === "objectId") return vals.some((v) => isOid(v)); const t = { string: "string", number: "number", double: "number", int: "number", bool: "boolean" }[arg]; if (!t) throw new Error(`fake-mongo: unsupported $type ${arg}`); return vals.some((v) => typeof v === t); }
       default: throw new Error(`fake-mongo: unsupported operator ${op}`);
     }

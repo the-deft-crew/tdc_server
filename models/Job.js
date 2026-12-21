@@ -22,6 +22,19 @@ const JobSchema = new mongoose.Schema({
         trim: true
     },
     citySlug: { type: String, trim: true },
+    // feat/jobs-near-me: the employer's area / branch inside the city ("DHA Phase 6"), optional; geocoded (when the
+    // geocoder key is set) into geo below. services/jobs/jobGeo.js
+    area: { type: String, trim: true, default: "" },
+    // the job's map point for "near me": its city's centre (geoSource "city", approximate), or its area's point
+    // (geoSource "geocoded"), or set by hand ("manual"). Remote jobs have none. Never sent to students as-is.
+    geo: {
+        type: { type: String, enum: ["Point"] },
+        coordinates: { type: [Number], default: undefined }, // [lng, lat]
+    },
+    geoSource: { type: String, enum: ["city", "geocoded", "manual"] },
+    geoPrecision: { type: String, enum: ["city", "area", "exact"] },
+    geoCity: { type: String },
+    geoUpdatedAt: { type: Date },
     locationType: {
         type: String,
         enum: ["Remote", "On-site", "Hybrid"],
@@ -200,8 +213,31 @@ JobSchema.index({ postedBy: 1, active: 1 });                     // Employer das
 JobSchema.index({ skills: 1 });                                  // Skill matching
 JobSchema.index({ source: 1, externalId: 1 }, { sparse: true }); // Deduplication
 
+JobSchema.index({ geo: "2dsphere" }, { sparse: true });          // "near me" (feat/jobs-near-me)
+
 JobSchema.pre('save', function() {
     this.updatedAt = Date.now();
+});
+
+// feat/jobs-near-me: a new job, or one whose place changed, gets its city's centre now (approximate) and, when it has
+// an area and the geocoder key is set, the area's point in the background after the save. Never a manual point.
+JobSchema.pre('save', function() {
+    if (this.geoSource === 'manual') return;
+    const jobGeo = require('../services/jobs/jobGeo');
+    if (this.isModified('area')) this.area = jobGeo.cleanArea(this.area);
+    const placeChanged = this.isNew || ['citySlug', 'locationType', 'area', 'location'].some((k) => this.isModified(k));
+    if (!placeChanged) return;
+    // a copy that already carries its area's point (duplicate): keep it
+    if (this.isNew && this.geoSource === 'geocoded' && this.geo?.coordinates?.length === 2 && this.locationType !== 'Remote') return;
+    const centre = jobGeo.centreFields(this);
+    if (centre) this.set(centre);
+    else for (const k of jobGeo.GEO_FIELDS) this.set(k, undefined);
+    this.$locals.geocodeArea = !!(centre && jobGeo.cleanArea(this.area));
+});
+JobSchema.post('save', function(doc) {
+    if (!doc.$locals?.geocodeArea) return;
+    doc.$locals.geocodeArea = false;
+    require('../services/jobs/jobGeo').geocodeArea(doc.constructor, doc);
 });
 
 module.exports = mongoose.model('Job', JobSchema);

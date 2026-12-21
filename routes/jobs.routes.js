@@ -1,4 +1,5 @@
 const { CITIES, cityChoices, citySlugOf, cityFilter, searchFilter, escapeRe } = require("../services/jobs/jobCities");
+const jobGeo = require("../services/jobs/jobGeo"); // feat/jobs-near-me
 const express = require("express");
 const router = express.Router();
 
@@ -87,10 +88,10 @@ async function postingHold(req, res, n = 1) {
 // poster: only an admin (before, job.postedBy.toString() crashed with a 500 on those)
 const ownsJob = (req, job) => adminCan(req, "jobs.manage") || (!!job?.postedBy && String(job.postedBy) === String(req.userId));
 // PUT /update never changes these (owner, archive state, counters, ids); employers also can't change the import fields
-const PROTECTED_JOB_FIELDS = new Set(["_id", "id", "__v", "postedBy", "archivedAt", "archivedReason", "archivedBy", "totalApplications", "views", "createdAt", "updatedAt", "embedding", "embeddingUpdatedAt", "pendingVerification", "publishedAt", "closedAt", "closedReason"]);
+const PROTECTED_JOB_FIELDS = new Set(["_id", "id", "__v", "postedBy", "archivedAt", "archivedReason", "archivedBy", "totalApplications", "views", "createdAt", "updatedAt", "embedding", "embeddingUpdatedAt", "pendingVerification", "publishedAt", "closedAt", "closedReason", "geo", "geoSource", "geoPrecision", "geoCity", "geoUpdatedAt"]);
 const ADMIN_ONLY_JOB_FIELDS = new Set(["isExternal", "externalUrl", "externalId", "source", "sourceFile", "importBatch", "batchExpiresAt", "lastFetchedAt", "featured"]);
 // the fields a duplicate copies (a new posting: new deadline, no counters, active)
-const DUPLICATE_FIELDS = ["title", "department", "category", "location", "citySlug", "locationType", "type", "salary", "salaryMin", "salaryMax", "currency", "email", "description", "requirements", "responsibilities", "benefits", "experienceLevel", "minExperience", "education", "skills", "urgent", "companyName", "companyLogo", "companyWebsite"];
+const DUPLICATE_FIELDS = ["title", "department", "category", "location", "citySlug", "area", "geo", "geoSource", "geoPrecision", "geoCity", "locationType", "type", "salary", "salaryMin", "salaryMax", "currency", "email", "description", "requirements", "responsibilities", "benefits", "experienceLevel", "minExperience", "education", "skills", "urgent", "companyName", "companyLogo", "companyWebsite"];
 
 // Configure Multer for Job CSV & XLSX files
 const uploadJobCsvMulter = multer({
@@ -158,7 +159,7 @@ router.post("/add", authMiddleware, isAdminOrEmployee, async (req, res) => {
             salaryMin, salaryMax, currency, email, description, requirements,
             responsibilities, benefits, experienceLevel, minExperience,
             education, skills, active, featured, urgent, applicationDeadline,
-            companyName, companyWebsite, companyLogo
+            companyName, companyWebsite, companyLogo, area
         } = req.body || {}; // Express 5: no body = undefined
 
         const citySlug = req.body?.citySlug ?? citySlugOf(location);
@@ -177,6 +178,7 @@ router.post("/add", authMiddleware, isAdminOrEmployee, async (req, res) => {
 
         const newJob = new Job({
             title, department, category, citySlug, location, locationType, type, salary,
+            area: jobGeo.cleanArea(area), // feat/jobs-near-me: the map point is set on save (models/Job.js)
             salaryMin: salaryMin || 0, salaryMax: salaryMax || 0, currency: currency || "PKR",
             email, description, requirements: requirements || [],
             responsibilities: responsibilities || [], benefits: benefits || [],
@@ -383,6 +385,18 @@ router.put("/update/:id", authMiddleware, isAdminOrEmployee, async (req, res) =>
             changes.citySlug = citySlugOf(changes.location);
         }
         if (isEmployer(req) && job.pendingVerification) delete changes.active; // goes live once the company is verified
+        // feat/jobs-near-me: a new place (city, area, location text, remote or not) → its city's centre now and its area's
+        // point in the background (geocoder key set only); a remote job loses its point. A manual point stays.
+        let geocodeAfter = false;
+        if (changes.area !== undefined) changes.area = jobGeo.cleanArea(changes.area);
+        const PLACE = ["citySlug", "location", "locationType", "area"];
+        if (job.geoSource !== "manual" && PLACE.some((k) => changes[k] !== undefined && String(changes[k]) !== String(job[k] ?? ""))) {
+            const next = Object.fromEntries(PLACE.map((k) => [k, changes[k] !== undefined ? changes[k] : job[k]]));
+            const centre = jobGeo.centreFields(next);
+            if (centre) Object.assign(changes, centre);
+            else changes.$unset = Object.fromEntries(jobGeo.GEO_FIELDS.map((k) => [k, 1]));
+            geocodeAfter = !!(centre && jobGeo.cleanArea(next.area));
+        }
         // switching a closed job on through the form = reopening: the trial / plan lock, a fresh deadline if needed
         const closedNow = jobStatus.statusOf(job) === "closed";
         const reopen = closedNow && changes.active === true && !job.active;
@@ -411,6 +425,7 @@ router.put("/update/:id", authMiddleware, isAdminOrEmployee, async (req, res) =>
             { returnDocument: 'after', runValidators: true }
         );
 
+        if (geocodeAfter && updatedJob) jobGeo.geocodeArea(Job, updatedJob);
         res.json({ message: "Job updated successfully", data: updatedJob });
     } catch (err) {
         res.status(500).json({ error: require("../utils/safeError")(err) });
@@ -514,7 +529,31 @@ router.delete("/delete/:id", authMiddleware, isAdminOrEmployee, async (req, res)
 // Get all active EXTERNAL jobs with advanced search (General Jobs feed)
 router.get("/public/cities", (_req, res) => res.json({ cities: cityChoices }));
 
+// feat/jobs-near-me: new optional options for the Jobs screen (old apps send none of them and get the same list as before)
+//   easyApply=1   only jobs applied to inside tdc (isExternal false)
+//   remote=1      add remote jobs to the chosen place (city / near); with no place: remote jobs only
+//   near=lat,lng  within 40 km, nearest first; rounded to ~1 km here, never stored or logged. Remote jobs left out
+//                 (unless remote=1). Each job gets distanceKm, distanceApprox (only its city is known: "~in <city>"), nearCity
+//   counts=1      counts: { all, easyApply } for the same filters (the two tabs)
+const NEAR_CAP = 500; // the most jobs sorted by distance in one "near me" list
+function studentListOptions(q) {
+    const on = (v) => v === "1" || v === "true";
+    return { easyApply: on(q.easyApply), remote: on(q.remote), near: jobGeo.parseNear(q.near), counts: on(q.counts) };
+}
+function placeClause(cityClause, opts) {
+    if (!opts.near && !opts.remote) return cityClause; // as before
+    const place = opts.near ? { $and: [jobGeo.nearClause(opts.near), { locationType: { $ne: "Remote" } }] } : cityClause;
+    if (!opts.remote) return place;
+    return place ? { $or: [place, { locationType: "Remote" }] } : { locationType: "Remote" };
+}
+const listedJob = (job) => {
+    const out = { ...job, citySlug: job.citySlug ?? citySlugOf(job.location) };
+    for (const k of jobGeo.GEO_FIELDS) delete out[k]; // the job's map point stays on the server
+    return out;
+};
+
 router.get("/public/all", async (req, res) => {
+    const opts = studentListOptions(req.query);
     try {
         const { 
             search, department, category, type, locationType, experienceLevel,
@@ -535,11 +574,12 @@ router.get("/public/all", async (req, res) => {
         if (req.query.isExternal !== undefined) {
             query.isExternal = req.query.isExternal === 'true';
         }
+        if (opts.easyApply) query.isExternal = false;
 
         const searchClause = searchFilter(search);
         const city = req.query.city;
         const pakistanScope = { $or: [{ citySlug: { $in: CITIES } }, { location: { $regex: 'pakistan|karachi|lahore|islamabad|rawalpindi|faisalabad|multan|peshawar|quetta|sialkot|gujranwala|hyderabad|abbottabad|sargodha|bahawalpur|sukkur|larkana|gujrat|sheikhupura|jhelum|sahiwal|pk|remote', $options: 'i' } }] };
-        const clauses = [pakistanScope, searchClause, CITIES.includes(city) ? cityFilter(city) : null].filter(Boolean);
+        const clauses = [pakistanScope, searchClause, placeClause(CITIES.includes(city) ? cityFilter(city) : null, opts)].filter(Boolean);
         if (clauses.length) query.$and = clauses;
         if (department) query.department = department;
         if (category) query.category = category;
@@ -555,15 +595,33 @@ router.get("/public/all", async (req, res) => {
 
         Object.assign(query, await require("../services/suspension").ownerNin("postedBy")); // feat/account-suspension
         const skip = (parseInt(page) - 1) * parseInt(limit);
-        
-        const [jobs, total] = await Promise.all([
-            Job.find(query)
-                .select("-email") // contact email: employer and admin only
-                .sort({ featured: -1, urgent: -1, createdAt: -1, _id: 1 })
-                .skip(skip)
-                .limit(parseInt(limit)).lean(),
-            Job.countDocuments(query)
-        ]);
+
+        let jobs, total;
+        if (opts.near) {
+            // nearest first (then featured, newest); the student's distance to each job, never their position
+            const found = await Job.find(query).select("-email").limit(NEAR_CAP).lean();
+            const ranked = found
+                .map((job) => ({ job, d: jobGeo.distanceOf(job, opts.near) }))
+                .sort((a, b) => (a.d.distanceKm ?? 1e9) - (b.d.distanceKm ?? 1e9) || (b.job.featured ? 1 : 0) - (a.job.featured ? 1 : 0) || new Date(b.job.createdAt) - new Date(a.job.createdAt) || String(a.job._id).localeCompare(String(b.job._id)));
+            jobs = ranked.slice(skip, skip + parseInt(limit)).map(({ job, d }) => ({ ...job, distanceKm: d.distanceKm, distanceApprox: d.approx, nearCity: d.nearCity }));
+            total = ranked.length;
+        } else {
+            [jobs, total] = await Promise.all([
+                Job.find(query)
+                    .select("-email") // contact email: employer and admin only
+                    .sort({ featured: -1, urgent: -1, createdAt: -1, _id: 1 })
+                    .skip(skip)
+                    .limit(parseInt(limit)).lean(),
+                Job.countDocuments(query)
+            ]);
+        }
+        let counts;
+        if (opts.counts) {
+            const all = { ...query };
+            delete all.isExternal;
+            const [a, e] = await Promise.all([Job.countDocuments(all), Job.countDocuments({ ...all, isExternal: false })]);
+            counts = { all: opts.near ? Math.min(a, NEAR_CAP) : a, easyApply: opts.near ? Math.min(e, NEAR_CAP) : e };
+        }
 
         // Increment view count
         if (jobs.length > 0) {
@@ -571,15 +629,18 @@ router.get("/public/all", async (req, res) => {
         }
 
         res.json({
-            jobs: jobs.map((job) => ({ ...job, citySlug: job.citySlug ?? citySlugOf(job.location) })),
+            jobs: jobs.map(listedJob),
             total,
             page: parseInt(page),
             totalPages: Math.ceil(total / parseInt(limit)),
-            scope: 'pakistan'
+            scope: 'pakistan',
+            ...(counts ? { counts } : {}),
+            ...(opts.near ? { near: { radiusKm: jobGeo.NEAR_KM } } : {}),
         });
     } catch (err) {
-        console.error("Error in public/all:", err);
-        res.status(500).json({ error: require("../utils/safeError")(err) });
+        // a "near me" failure is logged without the query (it holds the student's rounded position)
+        console.error("Error in public/all:", opts.near ? `${err?.name || "Error"} (near me)` : err);
+        res.status(500).json({ error: opts.near ? require("../utils/safeError").GENERIC : require("../utils/safeError")(err) });
     }
 });
 
@@ -588,7 +649,7 @@ router.get("/public/all", async (req, res) => {
 // (/my-jobs) and admins (/all) read it. Same for the lists and fallbacks below (.select("-email")).
 router.get("/public/job/:id", async (req, res) => {
     try {
-        const job = await Job.findById(req.params.id).select("-email");
+        const job = await Job.findById(req.params.id).select("-email -geo -geoSource -geoPrecision -geoCity -geoUpdatedAt");
         if (!job || job.archivedAt || job.pendingVerification || job.reportHold) return res.status(404).json({ message: "Job not found" });
 
         const now = new Date();
@@ -651,7 +712,7 @@ router.get("/public/tdc", async (req, res) => {
 
         const [jobs, total] = await Promise.all([
             Job.find(query)
-                .select("-email") // contact email: employer and admin only
+                .select("-email -geo -geoSource -geoPrecision -geoCity -geoUpdatedAt") // contact email: employer and admin only
                 .sort({ featured: -1, urgent: -1, createdAt: -1, _id: 1 })
                 .skip(skip)
                 .limit(parseInt(limit)).lean(),
