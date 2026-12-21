@@ -37,9 +37,11 @@ const JobApplicationSchema = new mongoose.Schema({
         default: ""
     },
     // Professional Information
+    // optional since feat/jobs-near-me (easy apply: one review screen, the tdc resume speaks for the student); older
+    // apps still send one, and the jobs site still asks for one (routes/jobsWeb.routes.js)
     coverLetter: {
         type: String,
-        required: true
+        default: ""
     },
     resumeUrl: {
         type: String,

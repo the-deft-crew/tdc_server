@@ -4,7 +4,7 @@
 //
 // Public (signed out):
 //   GET  /jobs                 the app's jobs, listed fields only (services/jobsWeb/publicJobs.js): ?q&city&kind&
-//                              category&remote&paid&posted&page&limit. Nothing counted.
+//                              category&remote&paid&posted&apply(easy|company)&counts&page&limit. Nothing counted.
 //   GET  /jobs/:id             one job (open or closed; 404 when deleted, held after reports or awaiting verification)
 //   GET  /companies/:slug      a company's name, logo, website and open jobs
 //   GET  /facets               counts for the filters (cities, categories, internships, remote)

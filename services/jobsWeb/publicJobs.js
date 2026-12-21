@@ -5,7 +5,8 @@
 //   - nothing is counted: a list or a page view doesn't add to Job.views (crawlers and previews would inflate it)
 //   - the search text is matched literally (escaped), never as a pattern
 // Filters (all optional): q, city (a slug from CITIES), kind (internship | job), category (Job's 8), remote (1),
-// paid (1), posted (1 | 7 | 30 days), page, limit (max 50).
+// paid (1), posted (1 | 7 | 30 days), apply (easy = applied to on tdc | company = on the company's site), page,
+// limit (max 50); counts=1 adds counts: { all, easyApply } for the same filters (the two tabs, feat/jobs-near-me).
 // paid: no field says it, so it's read from the salary: a number above 0 (salaryMin / salaryMax) or digits in the
 // salary text, and never "unpaid" / "no stipend". "Competitive", "negotiable", empty = not known (left out by paid=1).
 const Job = require("../../models/Job");
@@ -57,6 +58,8 @@ function listQuery(f = {}, now = new Date()) {
   if (String(f.paid) === "1" || f.paid === true) and.push(PAID_QUERY);
   const days = Number(f.posted);
   if ([1, 7, 30].includes(days)) q.createdAt = { $gte: new Date(now.getTime() - days * 864e5) };
+  if (f.apply === "easy") q.isExternal = false;
+  else if (f.apply === "company") q.isExternal = true;
   if (and.length) q.$and = and;
   return q;
 }
@@ -132,7 +135,14 @@ async function list(f = {}, now = new Date()) {
     Job.find(q).select(SELECT_LIST).sort(SORT).skip((page - 1) * limit).limit(limit).lean(),
     Job.countDocuments(q),
   ]);
-  return { jobs: jobs.map((j) => toPublic(j, { full: false, now })), total, page, totalPages: Math.ceil(total / limit), limit };
+  const out = { jobs: jobs.map((j) => toPublic(j, { full: false, now })), total, page, totalPages: Math.ceil(total / limit), limit };
+  if (String(f.counts) === "1") {
+    const all = { ...q };
+    delete all.isExternal;
+    const [a, e] = await Promise.all([Job.countDocuments(all), Job.countDocuments({ ...all, isExternal: false })]);
+    out.counts = { all: a, easyApply: e };
+  }
+  return out;
 }
 
 /** one job: open or closed (the page says "closed"); null when deleted, held, waiting for verification or not listable */
@@ -167,17 +177,19 @@ let facetCache = { at: 0, value: null };
 async function facets(now = new Date()) {
   if (facetCache.value && now.getTime() - facetCache.at < 5 * 60e3) return facetCache.value;
   const base = { ...liveQuery(now), ...(await require("../suspension").ownerNin("postedBy")) }; // suspension batch 2: counts match the list
-  const [byCategory, internships, remote, total, ...byCity] = await Promise.all([
+  const [byCategory, internships, remote, total, easyApply, ...byCity] = await Promise.all([
     Promise.all(CATEGORIES.map((c) => Job.countDocuments({ ...base, category: c }))),
     Job.countDocuments({ ...base, type: "Internship" }),
     Job.countDocuments({ ...base, locationType: "Remote" }),
     Job.countDocuments(base),
+    Job.countDocuments({ ...base, isExternal: false }), // feat/jobs-near-me: applied to on tdc
     ...CITIES.map((c) => Job.countDocuments({ ...base, $and: [...base.$and, cityFilter(c)] })),
   ]);
   const value = {
     total,
     internships,
     remote,
+    easyApply,
     categories: CATEGORIES.map((c, i) => ({ value: c, count: byCategory[i] })),
     cities: CITIES.map((c, i) => ({ value: c, label: c[0].toUpperCase() + c.slice(1), count: byCity[i] })).filter((x) => x.count > 0),
   };
