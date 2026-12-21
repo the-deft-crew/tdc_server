@@ -41,12 +41,15 @@ const { karachi } = reqS("./services/push/campaigns");
 const { ALLOW } = reqS("./middleware/rejectGuestWrites");
 const flags = reqS("./config/featureFlags");
 
-const ADMIN = oid(); const MEMBER = oid(); const NOPERM = oid(); const STU = oid();
+const ADMIN = oid(); const MEMBER = oid(); const NOPERM = oid(); const STU = oid(); const SUPER = oid(); const NOTICER = oid();
+process.env.SUPER_ADMIN_IDS = String(SUPER);
 const UNI = oid(); const OTHER_UNI = oid();
 const BRAND = oid(); const EMPLOYER = oid(); const ORGANIZER = oid(); const BANNED = oid();
 const L = [oid(), oid(), oid(), oid()]; // Lahore students at UNI
 const K = [oid(), oid()]; // Karachi students at OTHER_UNI
 const people = [
+  user(SUPER, "admin", "Admin Super", { email: "super.one@test.local" }),
+  user(NOTICER, "admin", "Admin Noticer", { adminAccess: { level: "member", status: "active", permissions: ["email.send", "email.notice"] } }),
   user(ADMIN, "admin", "Admin One", { email: "admin.one@test.local" }),
   user(MEMBER, "admin", "Admin Member", { adminAccess: { level: "member", status: "active", permissions: ["email.send"] } }),
   user(NOPERM, "admin", "Admin Noperm", { adminAccess: { level: "member", status: "active", permissions: ["analytics.view"] } }),
@@ -64,7 +67,7 @@ const GROUP = oid();
 fake.seed(coll("VoucherGroup"), [{ _id: GROUP, name: "Top crew", kind: "manual", audience: { students: [L[0], K[0]] } }]);
 
 const token = (id, role) => reqS("jsonwebtoken").sign({ id: String(id), role }, "test-only");
-const T = { A: token(ADMIN, "admin"), M: token(MEMBER, "admin"), N: token(NOPERM, "admin"), S: token(STU, "student") };
+const T = { SU: token(SUPER, "admin"), NO: token(NOTICER, "admin"), A: token(ADMIN, "admin"), M: token(MEMBER, "admin"), N: token(NOPERM, "admin"), S: token(STU, "student") };
 const B = "/api/admin/email";
 const store = (name) => fake.STORE.get(coll(name)) || [];
 const rowOf = (id) => store("EmailCampaign").find((c) => String(c._id) === String(id));
@@ -228,19 +231,60 @@ const runUntilIdle = async (o = {}) => { const out = []; for (let i = 0; i < 30;
   await tick();
   check("the job again: nobody gets it twice", mail.sent.length === 3);
 
-  console.log("── important reaches the unsubscribed");
-  mail.sent = [];
+  console.log("── important notice: email.notice, a reason, the typed confirm");
+  check("email.notice: a permission; super has it, a legacy admin doesn't, a member given it does; core team doesn't",
+    P.KEYS.includes("email.notice") && access.has(u(SUPER), "email.notice") && !access.has(u(ADMIN), "email.notice") && access.has(u(NOTICER), "email.notice")
+    && !P.TEMPLATES.find((t) => t.id === "core_team").permissions.includes("email.notice") && !P.TEMPLATES.find((t) => t.id === "growth_marketing").permissions.includes("email.notice"));
   r = await call("POST", `${B}/campaigns`, { tok: T.A, body: draft({ kind: "important", name: "Policy" }) });
+  check("a legacy admin can't make an important notice → 403 email.notice", r.status === 403 && r.json.permission === "email.notice", JSON.stringify(r.json));
+  r = await call("POST", `${B}/campaigns`, { tok: T.A, body: draft({ name: "Will be important" }) });
+  const sneaky = r.json._id;
+  r = await call("PUT", `${B}/campaigns/${sneaky}`, { tok: T.A, body: { kind: "important" } });
+  check("…nor turn a news draft into one", r.status === 403 && rowOf(sneaky).kind === "news", String(r.status));
+  mail.sent = [];
+  r = await call("POST", `${B}/campaigns`, { tok: T.SU, body: draft({ kind: "important", name: "Policy", noticeReason: "too short" }) });
   const policy = r.json._id;
-  await call("POST", `${B}/campaigns/${policy}/send`, { tok: T.A, body: {} });
+  check("a super admin can; the reason is kept", r.status === 201 && r.json.noticeReason === "too short" && String(rowOf(policy).notice.by) === String(SUPER), JSON.stringify(r.json).slice(0, 160));
+  r = await call("POST", `${B}/campaigns/${policy}/send`, { tok: T.SU, body: { confirm: "send to unsubscribed" } });
+  check("send: a reason under 15 characters → 400", r.status === 400 && /at least 15/.test(r.json.message), JSON.stringify(r.json));
+  await call("PUT", `${B}/campaigns/${policy}`, { tok: T.SU, body: { noticeReason: "Privacy policy changes on 1 January" } });
+  r = await call("POST", `${B}/campaigns/${policy}/send`, { tok: T.SU, body: {} });
+  check("send: without the typed confirm → 400", r.status === 400 && /send to unsubscribed/.test(r.json.message), JSON.stringify(r.json));
+  r = await call("POST", `${B}/campaigns/${policy}/send`, { tok: T.A, body: { confirm: "send to unsubscribed" } });
+  check("send: a legacy admin → 403", r.status === 403, String(r.status));
+  r = await call("POST", `${B}/campaigns/${policy}/send`, { tok: T.SU, body: { confirm: "Send to unsubscribed" } });
+  check("send: super admin, reason and confirm → started", r.status === 200 && r.json.status === "preparing", JSON.stringify(r.json).slice(0, 160));
+  const logRow = store("AdminActionLog").find((x) => x.action === "email.notice.send" && x.targetId === String(policy));
+  check("the admin log: who, which, why, how many", !!logRow && String(logRow.admin) === String(SUPER) && logRow.reason === "Privacy policy changes on 1 January" && logRow.after?.sendable === 4, JSON.stringify(logRow || {}).slice(0, 200));
   await runUntilIdle();
+  r = await call("POST", `${B}/campaigns`, { tok: T.NO, body: draft({ kind: "important", name: "Member notice", noticeReason: "Security notice about sign-in codes" }) });
+  check("a member given email.notice can make one", r.status === 201, String(r.status));
   check("important: all 4 Lahore students, no List-Unsubscribe", mail.sent.length === 4 && mail.sent.every((x) => !x.headers["List-Unsubscribe"]) && rowOf(policy).status === "sent", String(mail.sent.length));
+
+  console.log("── pasted addresses that aren't tdc accounts");
+  c = await count({ mode: "emails", emails: [emailOf(L[0]), "stranger@example.org", "other@example.org"] });
+  check("the count says how many aren't accounts", c.nonAccounts === 2 && c.total === 3, JSON.stringify(c));
+  r = await call("POST", `${B}/campaigns`, { tok: T.A, body: draft({ name: "No consent", audience: { mode: "emails", emails: [emailOf(L[0]), "stranger@example.org"] } }) });
+  const noConsent = r.json._id;
+  check("saved without the tick", r.status === 201 && r.json.consentConfirmed === false);
+  r = await call("POST", `${B}/campaigns/${noConsent}/send`, { tok: T.A, body: {} });
+  check("news to a non-account without the tick → 400, plain words", r.status === 400 && /1 of these addresses isn't a tdc account/.test(r.json.message) && /agreed to get e-mails from tdc/.test(r.json.message), JSON.stringify(r.json));
+  r = await call("PUT", `${B}/campaigns/${noConsent}`, { tok: T.A, body: { consentConfirmed: true } });
+  check("the tick is kept, with who ticked it", r.json.consentConfirmed === true && String(rowOf(noConsent).consent.by) === String(ADMIN));
+  r = await call("POST", `${B}/campaigns/${noConsent}/send`, { tok: T.A, body: {} });
+  check("…then it can be sent", r.status === 200, JSON.stringify(r.json).slice(0, 120));
+  await call("POST", `${B}/campaigns/${noConsent}/cancel`, { tok: T.A });
+  r = await call("POST", `${B}/campaigns`, { tok: T.A, body: draft({ name: "Accounts only", audience: { mode: "emails", emails: [emailOf(L[0]), emailOf(L[1])] } }) });
+  const accountsOnly = r.json._id;
+  r = await call("POST", `${B}/campaigns/${accountsOnly}/send`, { tok: T.A, body: {} });
+  check("pasted addresses that are all accounts: no tick needed", r.status === 200, JSON.stringify(r.json).slice(0, 120));
+  await call("POST", `${B}/campaigns/${accountsOnly}/cancel`, { tok: T.A });
 
   console.log("── pasted addresses, daily limit, provider trouble");
   const many = Array.from({ length: 8 }, (_, i) => `person${i}@example.org`);
   process.env.MAIL_CAMPAIGN_DAILY_LIMIT = "5";
   mail.sent = [];
-  r = await call("POST", `${B}/campaigns`, { tok: T.A, body: draft({ name: "Pasted", audience: { mode: "emails", emails: many.join("\n") } }) });
+  r = await call("POST", `${B}/campaigns`, { tok: T.A, body: draft({ name: "Pasted", consentConfirmed: true, audience: { mode: "emails", emails: many.join("\n") } }) });
   const pasted = r.json._id;
   await call("POST", `${B}/campaigns/${pasted}/send`, { tok: T.A, body: {} });
   // the mailer counts campaign e-mails in MailDay.campaign; the stub doesn't, so the test does
@@ -278,7 +322,7 @@ const runUntilIdle = async (o = {}) => { const out = []; for (let i = 0; i < 30;
 
   console.log("── no provider set up");
   mail.sent = [];
-  r = await call("POST", `${B}/campaigns`, { tok: T.A, body: draft({ name: "No provider", audience: { mode: "emails", emails: ["np@example.org"] } }) });
+  r = await call("POST", `${B}/campaigns`, { tok: T.A, body: draft({ name: "No provider", consentConfirmed: true, audience: { mode: "emails", emails: ["np@example.org"] } }) });
   const np = r.json._id;
   await call("POST", `${B}/campaigns/${np}/send`, { tok: T.A, body: {} });
   mail.fail = () => new Error("No email provider configured (set RESEND_API_KEY)");
@@ -291,7 +335,7 @@ const runUntilIdle = async (o = {}) => { const out = []; for (let i = 0; i < 30;
 
   console.log("── pause / resume / cancel / schedule");
   mail.sent = [];
-  r = await call("POST", `${B}/campaigns`, { tok: T.A, body: draft({ name: "Pause me", audience: { mode: "emails", emails: ["p1@example.org", "p2@example.org"] } }) });
+  r = await call("POST", `${B}/campaigns`, { tok: T.A, body: draft({ name: "Pause me", consentConfirmed: true, audience: { mode: "emails", emails: ["p1@example.org", "p2@example.org"] } }) });
   const pz = r.json._id;
   await call("POST", `${B}/campaigns/${pz}/send`, { tok: T.A, body: {} });
   r = await call("POST", `${B}/campaigns/${pz}/pause`, { tok: T.A });
@@ -305,7 +349,7 @@ const runUntilIdle = async (o = {}) => { const out = []; for (let i = 0; i < 30;
   r = await call("POST", `${B}/campaigns/${pz}/cancel`, { tok: T.A });
   check("cancel after it was sent → 409", r.status === 409);
 
-  r = await call("POST", `${B}/campaigns`, { tok: T.A, body: draft({ name: "Cancel me", audience: { mode: "emails", emails: ["c1@example.org"] } }) });
+  r = await call("POST", `${B}/campaigns`, { tok: T.A, body: draft({ name: "Cancel me", consentConfirmed: true, audience: { mode: "emails", emails: ["c1@example.org"] } }) });
   const cx = r.json._id;
   await call("POST", `${B}/campaigns/${cx}/send`, { tok: T.A, body: {} });
   r = await call("POST", `${B}/campaigns/${cx}/cancel`, { tok: T.A });
@@ -313,7 +357,7 @@ const runUntilIdle = async (o = {}) => { const out = []; for (let i = 0; i < 30;
   await runUntilIdle();
   check("cancelled: never sent", r.json.status === "cancelled" && mail.sent.length === 0 && rowOf(cx).status === "cancelled");
 
-  r = await call("POST", `${B}/campaigns`, { tok: T.A, body: draft({ name: "Later", audience: { mode: "emails", emails: ["s1@example.org"] } }) });
+  r = await call("POST", `${B}/campaigns`, { tok: T.A, body: draft({ name: "Later", consentConfirmed: true, audience: { mode: "emails", emails: ["s1@example.org"] } }) });
   const later = r.json._id;
   r = await call("POST", `${B}/campaigns/${later}/send`, { tok: T.A, body: { scheduleAt: "2020-01-01T10:00" } });
   check("a time in the past → 400", r.status === 400 && /passed/.test(r.json.message));
@@ -333,6 +377,20 @@ const runUntilIdle = async (o = {}) => { const out = []; for (let i = 0; i < 30;
   r = await call("GET", `${B}/status`, { tok: T.A });
   check("status: provider name only, limits, counts", r.status === 200 && r.json.provider === "resend" && r.json.campaignLimit === 50 && r.json.dailyLimit === 100 && r.json.criticalReserve === 30 && typeof r.json.queued === "number" && r.json.linksReady === true, JSON.stringify(r.json));
   check("status: no key or secret", !/re_|key|secret/i.test(Object.values(r.json).join(" ")));
+
+  console.log("── footer and the unsubscribe secret");
+  check("footer: tdc · The Deft Crew, Karachi, Pakistan · hello@gettdc.pk, then the link", nice.html.includes("tdc · The Deft Crew, Karachi, Pakistan · hello@gettdc.pk · <a href=\"https://srv.example/u/1\"") && nice.text.includes("tdc · The Deft Crew, Karachi, Pakistan · hello@gettdc.pk"));
+  {
+    const jwtToken = unsub.token("old@example.org"); // UNSUBSCRIBE_SECRET unset: signed with JWT_SECRET
+    check("unset: a startup warning", /UNSUBSCRIBE_SECRET is not set/.test(unsub.secretWarning() || ""));
+    process.env.UNSUBSCRIBE_SECRET = "a-separate-test-secret";
+    const ownToken = unsub.token("old@example.org");
+    check("set: no warning; new links use it", unsub.secretWarning() === null && ownToken !== jwtToken && unsub.read(ownToken) === "old@example.org");
+    check("an old link (JWT_SECRET) still works", unsub.read(jwtToken) === "old@example.org");
+    const jwt = process.env.JWT_SECRET; process.env.JWT_SECRET = "another";
+    check("a link signed with any other secret is refused", unsub.read(jwtToken) === null && unsub.read(ownToken) === "old@example.org");
+    process.env.JWT_SECRET = jwt; delete process.env.UNSUBSCRIBE_SECRET;
+  }
 
   console.log("── unsubscribe link");
   const victim = "person0@example.org";
@@ -354,7 +412,7 @@ const runUntilIdle = async (o = {}) => { const out = []; for (let i = 0; i < 30;
 
   console.log("── unsubscribed after the list was made");
   mail.sent = [];
-  r = await call("POST", `${B}/campaigns`, { tok: T.A, body: draft({ name: "Late unsub", audience: { mode: "emails", emails: ["late@example.org", "stay@example.org"] } }) });
+  r = await call("POST", `${B}/campaigns`, { tok: T.A, body: draft({ name: "Late unsub", consentConfirmed: true, audience: { mode: "emails", emails: ["late@example.org", "stay@example.org"] } }) });
   const late = r.json._id;
   await call("POST", `${B}/campaigns/${late}/send`, { tok: T.A, body: {} });
   await job._test.prepare(rowOf(late), new Date());

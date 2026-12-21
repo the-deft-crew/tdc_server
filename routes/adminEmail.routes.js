@@ -69,6 +69,7 @@ const view = (c) => ({
   startedAt: c.startedAt || null, preparedAt: c.preparedAt || null, finishedAt: c.finishedAt || null, pausedAt: c.pausedAt || null, cancelledAt: c.cancelledAt || null,
   waitUntil: c.waitUntil || null, waitReason: c.waitReason || "", waitLabel: c.waitUntil && +new Date(c.waitUntil) > Date.now() ? STATUS_LABEL[c.waitReason] || "" : "",
   lastError: c.lastError || "",
+  noticeReason: c.notice?.reason || "", consentConfirmed: !!c.consent?.confirmed,
   counts: { recipients: c.counts?.recipients || 0, sent: c.counts?.sent || 0, failed: c.counts?.failed || 0, skipped: c.counts?.skipped || {} },
 });
 // a list row: without the pasted addresses and ids (they can be 2,000 long)
@@ -107,6 +108,14 @@ async function input(body = {}, { partial = false } = {}) {
     const c = template.checkContent(body);
     for (const k of fields) if (!partial || body[k] !== undefined) set[k] = c[k];
   }
+  // fix/email-campaign-safety: why an important notice is needed (checked again on send: at least 15 characters)
+  if (!partial || body.noticeReason !== undefined) {
+    const r = String(body.noticeReason ?? "").trim().replace(/\s+/g, " ");
+    if (r.length > 500) throw bad("The reason is too long (at most 500 characters).");
+    set["notice.reason"] = r;
+  }
+  // pasted addresses that aren't tdc accounts: "these people agreed to get e-mails from tdc"
+  if (!partial || body.consentConfirmed !== undefined) set["consent.confirmed"] = body.consentConfirmed === true;
   if (!partial || body.replyTo !== undefined) {
     const r = String(body.replyTo ?? "").trim().toLowerCase();
     if (r && !audience.isEmail(r)) throw bad("The reply-to address isn't an e-mail address.");
@@ -176,9 +185,34 @@ router.get("/campaigns", async (req, res) => {
   } catch (err) { fail(res, err); }
 });
 
+// fix/email-campaign-safety: an "important account notice" reaches people who unsubscribed: only an admin with
+// email.notice (super admins, or a member given it) makes, changes or sends one
+const NOTICE_CONFIRM = "send to unsubscribed";
+const NOTICE_MIN = 15;
+async function noticeAllowed(req, res) {
+  const user = await User.findById(String(req.userId)).select("role adminAccess").lean();
+  if (require("../services/adminAccess").has(user, "email.notice")) return true;
+  res.status(403).json({ error: "ADMIN_PERMISSION_REQUIRED", permission: "email.notice", message: "only a super admin (or an admin given \"important notices\") can send an important account notice." });
+  return false;
+}
+// the flat "notice.reason" / "consent.confirmed" keys of input() as the nested fields a new document takes
+const nest = (set) => {
+  const out = { ...set };
+  for (const k of Object.keys(out)) if (k.includes(".")) { const [a, b] = k.split("."); out[a] = { ...(out[a] || {}), [b]: out[k] }; delete out[k]; }
+  return out;
+};
+const stamp = (set, req) => {
+  const now = new Date();
+  if (set["notice.reason"]) Object.assign(set, { "notice.by": req.userId, "notice.at": now });
+  if (set["consent.confirmed"]) Object.assign(set, { "consent.by": req.userId, "consent.at": now });
+  return set;
+};
+
 router.post("/campaigns", async (req, res) => {
   try {
-    const doc = await EmailCampaign.create({ ...(await input(req.body || {})), status: "draft", createdBy: req.userId });
+    const set = stamp(await input(req.body || {}), req);
+    if (set.kind === "important" && !(await noticeAllowed(req, res))) return;
+    const doc = await EmailCampaign.create({ ...nest(set), status: "draft", createdBy: req.userId });
     await event("created", doc, req.userId);
     res.status(201).json(view(doc.toObject()));
   } catch (err) { fail(res, err); }
@@ -209,7 +243,8 @@ router.put("/campaigns/:id", async (req, res) => {
   try {
     const c = await load(req, res); if (!c) return;
     if (!EDITABLE.includes(c.status)) return conflict(res, c.status, "This campaign can't be changed any more.");
-    const set = { ...(await input(req.body || {}, { partial: true })), updatedBy: req.userId, status: "draft", scheduleAt: null };
+    const set = { ...stamp(await input(req.body || {}, { partial: true }), req), updatedBy: req.userId, status: "draft", scheduleAt: null };
+    if ((set.kind || c.kind) === "important" && !(await noticeAllowed(req, res))) return;
     const after = await move(c, EDITABLE, set);
     if (!after) return changed(res, c);
     await event("updated", after, req.userId, { from: c.status });
@@ -257,8 +292,17 @@ router.post("/campaigns/:id/send", async (req, res) => {
     const c = await load(req, res); if (!c) return;
     if (c.status !== "draft") return conflict(res, c.status, "Only a draft can be sent.");
     template.checkContent(c, { forSend: true });
+    const important = c.kind === "important";
+    if (important) {
+      if (!(await noticeAllowed(req, res))) return;
+      if (String(c.notice?.reason || "").trim().length < NOTICE_MIN) throw bad(`Say why this important notice is needed (at least ${NOTICE_MIN} characters), then save.`);
+      if (String(req.body?.confirm || "").trim().toLowerCase() !== NOTICE_CONFIRM) throw bad(`Type "${NOTICE_CONFIRM}" to send an important notice.`);
+    }
     const n = await audience.count(c.audience || {}, { kind: c.kind });
     if (!n.sendable) throw bad("Nobody in this audience can get this e-mail (no address, or everyone unsubscribed).");
+    if (!important && n.nonAccounts > 0 && !c.consent?.confirmed) {
+      throw bad(`${n.nonAccounts} of these addresses ${n.nonAccounts === 1 ? "isn't a tdc account" : "aren't tdc accounts"}. News and offers can only go to them if they agreed to get e-mails from tdc: tick that box and save, or remove them.`);
+    }
     const raw = req.body?.scheduleAt;
     const now = new Date();
     const at = raw == null || raw === "" ? null : future(raw, now);
@@ -268,6 +312,11 @@ router.post("/campaigns/:id/send", async (req, res) => {
       : await move(c, ["draft"], { ...base, status: "preparing", startedAt: now, scheduleAt: null });
     if (!after) return changed(res, c);
     await event(at ? "scheduled" : "started", after, req.userId, { sendable: n.sendable, ...(at ? { scheduleAt: at } : {}) });
+    // who sent an important notice to people who unsubscribed, to how many, and why (the admin's own words)
+    if (important) {
+      await require("../services/adminActionLog").recordSafe({ admin: req.userId, action: "email.notice.send", targetType: "EmailCampaign", targetId: String(c._id),
+        after: { sendable: n.sendable, unsubscribedIncluded: true, scheduled: !!at }, reason: c.notice.reason, requestId: req.id || "" });
+    }
     res.json({ ...view(after), count: n });
   } catch (err) { fail(res, err); }
 });
