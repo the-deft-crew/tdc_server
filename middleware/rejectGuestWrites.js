@@ -44,6 +44,9 @@ const ALLOW = [
   // the one-time links in the safety e-mail: the page's button posts back with no sign-in (the link's secret is the
   // permission; once, 7 days; logged; rate limited): routes/safetyActions.routes.js
   ["POST", /^\/safety\/action\/[A-Za-z0-9_-]{1,128}\/?$/i],
+  // feat/email-campaigns: the unsubscribe link in a campaign e-mail: the page's button and the mail app's one-click
+  // unsubscribe (RFC 8058) post with no sign-in; the signed link is the permission (routes/emailPublic.routes.js)
+  ["POST", /^\/email\/unsubscribe\/[A-Za-z0-9._-]{1,500}(\/resubscribe)?\/?$/], // (the route checks the signature)
   // the daily streak warnings: a scheduled job with CRON_SECRET (or an admin)
   ["POST", /^\/engagement\/streak\/expiry-warnings\/send\/?$/i],
   // the chat service's knowledge search (read-only)

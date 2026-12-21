@@ -35,7 +35,7 @@ const htmlToText = (html = '') =>
     .trim();
 
 // ── Resend (HTTPS) ──
-async function sendResend({ to, subject, html, text, replyTo }) {
+async function sendResend({ to, subject, html, text, replyTo, headers }) {
   const res = await axios.post(
     'https://api.resend.com/emails',
     {
@@ -45,6 +45,7 @@ async function sendResend({ to, subject, html, text, replyTo }) {
       html,
       text: text || htmlToText(html),
       ...(replyTo ? { reply_to: replyTo } : {}),
+      ...(headers ? { headers } : {}), // e.g. List-Unsubscribe (feat/email-campaigns)
     },
     {
       headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` },
@@ -55,7 +56,7 @@ async function sendResend({ to, subject, html, text, replyTo }) {
 }
 
 // ── Brevo (HTTPS) ──
-async function sendBrevo({ to, subject, html, text, replyTo }) {
+async function sendBrevo({ to, subject, html, text, replyTo, headers }) {
   const list = (Array.isArray(to) ? to : [to]).map((email) => ({ email }));
   const res = await axios.post(
     'https://api.brevo.com/v3/smtp/email',
@@ -66,6 +67,7 @@ async function sendBrevo({ to, subject, html, text, replyTo }) {
       htmlContent: html,
       textContent: text || htmlToText(html),
       ...(replyTo ? { replyTo: { email: replyTo } } : {}),
+      ...(headers ? { headers } : {}),
     },
     {
       headers: { 'api-key': process.env.BREVO_API_KEY, 'content-type': 'application/json' },
@@ -92,7 +94,7 @@ function getSmtp() {
   return smtpTransport;
 }
 
-async function sendSmtp({ to, subject, html, text, replyTo }) {
+async function sendSmtp({ to, subject, html, text, replyTo, headers }) {
   const info = await getSmtp().sendMail({
     from: `"${FROM_NAME}" <${FROM_EMAIL}>`,
     to,
@@ -100,6 +102,7 @@ async function sendSmtp({ to, subject, html, text, replyTo }) {
     html,
     text: text || htmlToText(html),
     ...(replyTo ? { replyTo } : {}),
+    ...(headers ? { headers } : {}),
   });
   return { id: info.messageId };
 }
@@ -239,12 +242,14 @@ async function sendMail(msg) {
 
   try {
     const r = await sendVia(p, out);
-    await bump({ sent: 1, [priority]: 1 }, now);
-    console.log(`📧 [mail:${p}] sent ${kind} "${msg.subject}" → ${msg.to} (${r.id || 'no id'})`);
+    // a campaign e-mail also counts against MAIL_CAMPAIGN_DAILY_LIMIT (services/email/campaignJob.js) and is logged
+    // without the address (thousands of lines, one per person)
+    await bump({ sent: 1, [priority]: 1, ...(kind === 'campaign' ? { campaign: 1 } : {}) }, now);
+    console.log(`📧 [mail:${p}] sent ${kind} "${msg.subject}" → ${kind === 'campaign' ? '(campaign recipient)' : msg.to} (${r.id || 'no id'})`);
     return { ok: true, id: r.id, provider: p };
   } catch (err) {
     const detail = err.response?.data ? JSON.stringify(err.response.data) : err.message;
-    console.error(`❌ [mail:${p}] failed ${kind} "${msg.subject}" → ${msg.to}: ${detail}`);
+    console.error(`❌ [mail:${p}] failed ${kind} "${msg.subject}" → ${kind === 'campaign' ? '(campaign recipient)' : msg.to}: ${detail}`);
     if (isQuota(err)) {
       quotaHitAt = Date.now();
       console.error(`[email] quota_exceeded (${err.response.data.name}) ${priority} ${kind} "${msg.subject}"`);

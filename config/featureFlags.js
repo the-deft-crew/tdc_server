@@ -340,6 +340,7 @@ const JOBS = {
   storeImport: "storeStats/importer: daily at 02:00 Karachi, Google Play installs CSVs + App Store analytics into StoreStat (not connected until the variables are set)",
   suspensionExpiry: "suspensionExpiry: every minute (and 15 s after start), portal suspensions past their end are lifted and the \"active again\" push / e-mail sent once (feat/account-suspension)",
   offerExpiry: "offerExpiry: every minute (and 15 s after start), brand offers past their valid-until day (Karachi) are archived",
+  emailCampaigns: "email/campaignJob.tick: every minute, starts due scheduled e-mail campaigns, writes their recipient lists and sends up to 60 e-mails within MAIL_CAMPAIGN_DAILY_LIMIT (idle when none) (feat/email-campaigns)",
   deferredPushes: "push/deferred.tick: every minute, pushes held over quiet hours (a new event, a brand approval's new-offer push) are checked again and sent once from 09:00 Karachi (idle when none are due)",
 };
 
