@@ -8,6 +8,7 @@ const mailDaySchema = new mongoose.Schema({
   critical: { type: Number, default: 0 }, // of those: codes, resets, security notices
   normal: { type: Number, default: 0 },
   deferred: { type: Number, default: 0 }, // normal mail not sent to keep the reserve for codes
+  campaign: { type: Number, default: 0 }, // of the sent: admin e-mail campaigns (feat/email-campaigns; MAIL_CAMPAIGN_DAILY_LIMIT)
   quotaHits: { type: Number, default: 0 }, // provider said the quota is used up (429)
   alertedAt: { type: Date, default: null }, // the admins were told (once a day)
   createdAt: { type: Date, default: Date.now },

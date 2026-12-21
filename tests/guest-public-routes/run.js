@@ -146,6 +146,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     ["POST", "/api/shopify-app/compliance", {}],
     ["POST", "/api/v1/store/orders", {}],
     ["POST", `/api/safety/action/${"s".repeat(32)}`, {}],
+    // feat/email-campaigns: the unsubscribe link (a bad signature: the route's own 400; the full flow: tests/email-campaigns)
+    ["POST", `/api/email/unsubscribe/${"s".repeat(8)}.${"t".repeat(22)}`, {}],
+    ["POST", `/api/email/unsubscribe/${"s".repeat(8)}.${"t".repeat(22)}/resubscribe`, {}],
     // feat/jobs-public-api: the jobs site's log in / log out and "report this job" (the full flow: tests/jobs-web)
     ["POST", "/api/jobs-web/login", { email: "nobody@example.pk", password: "Wrong123" }],
     ["POST", "/api/jobs-web/logout", {}],

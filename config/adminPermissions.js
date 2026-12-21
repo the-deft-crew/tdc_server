@@ -54,6 +54,7 @@ var PERMISSIONS = [
   ["drops.manage", "engagement", "manage daily drops"],
   ["push.send", "engagement", "send pushes to everyone"],
   ["push.approve", "engagement", "approve another admin's push campaign to over 1,000 students"],
+  ["email.send", "engagement", "send e-mail campaigns to students, brands and employers"],
   ["points.award", "engagement", "award or adjust points and badges"],
   ["crew.view", "crew", "see the crew"],
   ["crew.manage", "crew", "manage the crew and campaigns"],
@@ -92,7 +93,7 @@ var TEMPLATES = [
   { id: "brand_partnerships", label: "brand partnerships", permissions: expand(["brands.*", "offers.manage", "loyalty.manage", "surplus.manage", "revenue.view", "dashboard.view"]) },
   { id: "campus_students", label: "campus & students", permissions: expand(["students.view", "students.edit", "students.verify", "universities.manage", "cards.manage", "crew.*", "events.manage", "events.review", "organizers.review", "scholarships.manage"]) },
   { id: "community_safety", label: "community & safety", permissions: expand(["safety.view", "safety.act", "students.suspend", "drops.manage"]) },
-  { id: "growth_marketing", label: "growth & marketing", permissions: expand(["analytics.view", "drops.manage", "push.send", "rewards.manage", "crew.view", "crew.manage"]) },
+  { id: "growth_marketing", label: "growth & marketing", permissions: expand(["analytics.view", "drops.manage", "push.send", "email.send", "rewards.manage", "crew.view", "crew.manage"]) },
   { id: "finance", label: "finance", permissions: expand(["revenue.view", "plans.manage", "cards.manage", "data.export"]) },
   { id: "viewer", label: "viewer", permissions: views },
 ];

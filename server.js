@@ -133,6 +133,11 @@ connectDB().then(() => {
   if (jobEnabled("deferredPushes")) {
     require("./services/push/deferred").start();
   }
+  // admin e-mail campaigns (JOB_EMAIL_CAMPAIGNS, feat/email-campaigns): every minute, scheduled ones start, the
+  // recipient list is written and up to 60 e-mails go out within MAIL_CAMPAIGN_DAILY_LIMIT (idle when none)
+  if (jobEnabled("emailCampaigns")) {
+    require("./services/email/campaignJob").start();
+  }
 
   // owner (10 Dec 2026): an organizer's verification document goes 180 days after upload when the application is never
   // decided (models/OrganizerVerificationDocument.js); the ones uploaded before the rule are dated once here
@@ -283,6 +288,7 @@ app.use("/api/bookings", require("./routes/booking.routes"));
 app.use("/api/social", require("./routes/confessionSafety.routes")); // report / mute / rules (flag confessionSafety; 404 otherwise)
 app.use("/api/social", require("./routes/confessionsV2.routes")); // P4a: composer config, me too (flag confessionsV2; 404 otherwise)
 app.use("/api/social", require("./routes/social.routes"));
+app.use("/api/email", require("./routes/emailPublic.routes")); // the unsubscribe link in campaign e-mails (feat/email-campaigns)
 app.use("/api/safety", require("./routes/safetyActions.routes")); // one-time links in the safety e-mail (plan P4-1b)
 app.use("/api/events", require("./routes/event.routes"));
 app.use("/api/app", require("./routes/appFlags.routes")); // public app switches (Meta events kill switch)
@@ -317,6 +323,7 @@ app.use('/api/engagement', require('./routes/engagement.routes'));
 // 🆕 admin engagement
 app.use('/api/admin/engagement', require('./routes/adminEngagement.routes'));
 app.use('/api/admin/push', require('./routes/adminPush.routes')); // push targeting: audiences (flag pushTargeting; 404 otherwise)
+app.use('/api/admin/email', require('./routes/adminEmail.routes')); // admin e-mail campaigns (feat/email-campaigns; email.send)
 // /api/rewards was a second copy of /api/engagement/rewards that no client called: removed (fix/rewards-batch-a)
 app.use('/api/loyalty', require('./routes/loyalty.routes')); // brand loyalty (FLAG_LOYALTY_V2)
 app.use('/api/career/ratings', require('./routes/careerRatings.routes')); // mutual ratings, before /api/career (FLAG_CAREER_RATINGS)
