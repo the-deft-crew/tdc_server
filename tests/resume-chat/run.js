@@ -176,7 +176,7 @@ const fresh = async (id) => JSON.parse(JSON.stringify(await Resume.findById(id).
   check("a question: an example, then the question again", /example/.test(last(r)) && /worked, interned/.test(last(r)));
   r = await say(T.X, R3, "maine Daraz mein internship ki, sales team ke saath");
   doc = await fresh(R3);
-  check("translated first: the role in English (company 'Daraz' was in the original)", doc.workExperience.length === 1 && doc.workExperience[0].company === "Daraz" && doc.workExperience[0].position === "intern" && /when was it/.test(last(r)), JSON.stringify(doc.workExperience));
+  check("translated first: the role in English (company 'Daraz' was in the original)", doc.workExperience.length === 1 && doc.workExperience[0].company === "Daraz" && doc.workExperience[0].position === "Intern" && /when was it/.test(last(r)), JSON.stringify(doc.workExperience));
   r = await say(T.X, R3, "June 2024 se August 2024 tak");
   doc = await fresh(R3);
   check("dates from the Roman Urdu answer (years the student typed)", new Date(doc.workExperience[0].startDate).getUTCMonth() === 5 && new Date(doc.workExperience[0].endDate).getUTCMonth() === 7 && /what did you do/.test(last(r)));
@@ -195,7 +195,7 @@ const fresh = async (id) => JSON.parse(JSON.stringify(await Resume.findById(id).
   check("Urdu script: an employer that only exists in the translation ('Shaheen Company') is never saved: asked again", doc.workExperience.length === 1 && /where was it/.test(last(r)), JSON.stringify(doc.workExperience.map((w) => w.company)));
   r = await say(T.X, R3, "nothing much but I tutored 3 kids in maths");
   doc = await fresh(R3);
-  check("'nothing much but I tutored…' is an answer, not a skip: a tutor role is added", doc.workExperience.length === 2 && doc.workExperience[1].position === "tutor");
+  check("'nothing much but I tutored…' is an answer, not a skip: a tutor role is added", doc.workExperience.length === 2 && doc.workExperience[1].position === "Tutor");
 
   console.log("-- the gap check at the end keeps asking");
   for (let i = 0; i < 30 && !/one thing left|has what it needs|still missing/.test(all(r)); i += 1) {

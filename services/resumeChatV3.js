@@ -170,6 +170,15 @@ async function challengeOrRewrite(st, doc, out, did, h) {
   if (!items.length) {
     items = fallbackLines(facts, st, plain);
     cards = items.map((after, k) => ({ before: facts[k] || facts[0] || '', after, fixed: [] }));
+    // coach polish: the AI couldn't rewrite it: the student's words are saved as a draft marked "needs fix" (never
+    // offered as finished lines); it shows in the fixes list with "make this professional"
+    const field = st.field || h.ENTRY[t].field;
+    if (items.length && e && h.saveLines) {
+      h.saveLines(doc, field, e, items, { replace: !!st.facts.replace, needsFix: true });
+      out.cards.push({ ...h.cardOf(field, e), note: 'needs fix: tap "make this professional" later' });
+      out.messages.push("i couldn't rewrite this right now, so i saved your words as a draft marked \"needs fix\". you can make it professional from your fixes.");
+      return h.afterEntry(st, doc, out);
+    }
   }
   if (!items.length) {
     if ((st.tries += 1) > 1) { out.messages.push("i couldn't write lines from that without guessing. you can add them in the builder."); return h.afterEntry(st, doc, out); }

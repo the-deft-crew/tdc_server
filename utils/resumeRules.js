@@ -224,7 +224,10 @@ function projectContributionIn(value) {
 function linesOf(entry, key) {
   let e = entry || {};
   let out = list(e[key]).map(str).filter(Boolean);
-  str(e.description).split(/\n+/).map(function (l) { return str(l.replace(BULLET_MARK, '')); }).filter(Boolean).forEach(function (l) { out.push(l); });
+  // coach polish: a project's description holds the same lines as its bullets (for older apps): each line counts once
+  let seen = {};
+  out.forEach(function (l) { seen[l.toLowerCase()] = true; });
+  str(e.description).split(/\n+/).map(function (l) { return str(l.replace(BULLET_MARK, '')); }).filter(Boolean).forEach(function (l) { if (!seen[l.toLowerCase()]) { seen[l.toLowerCase()] = true; out.push(l); } });
   return out;
 }
 function settingsOf(r) { return (r && r.settings) || {}; }
@@ -334,6 +337,7 @@ function resumeStrengthV2(resume, page) {
     if (!e0[1]) gap('education_degree', 'education', true, 'add the degree and institute to every education entry');
     if (!e0[2]) gap('education_dates', 'education', true, 'add the years (start and finish, or expected) to your education');
     if (!e0[3]) gap('education_extra', 'education', true, waived(r, 'education_extra') ? 'add ' + ALTERNATIVES.education_extra + ' instead' : 'add 1–2 achievements or relevant courses to your education');
+    // optional (not required): the coach never asks it by itself (coach polish); the app shows it as a small link
     if (!edu.some(function (e) { return hasText(e.grade) || !!e.gpa; })) gap('education_grade', 'education', false, 'add your CGPA or marks (optional)');
   }
   sec('education', 'education', W.education, e0);

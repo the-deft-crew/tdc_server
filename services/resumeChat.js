@@ -28,6 +28,7 @@ const events = () => require("./coachEvents");
 // coach fix: every answer is sorted into its section before anything is saved (the question is only a hint)
 const sorter = () => require("./resumeClassify");
 const sectionCheck = require("../utils/sectionCheck");
+const match = () => require("../utils/entryMatch"); // coach polish: the same entry told twice, names, lines
 
 class ChatError extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } }
 const str = (v, max = 600) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, max);
@@ -224,7 +225,7 @@ function cardOf(field, e) {
   const title = field === "workExperience" ? [str(e.position), str(e.company)].filter(Boolean).join(" at ")
     : field === "projects" ? str(e.name) : field === "education" ? [str(e.degree), str(e.institution)].filter(Boolean).join(", ")
       : field === "certifications" ? str(e.name) : field === "awards" ? str(e.title) : field === "languages" ? str(e.name) : [str(e.role), str(e.organisation)].filter(Boolean).join(", ");
-  const lines = field === "workExperience" ? list(e.achievements) : field === "activities" || field === "volunteering" ? list(e.bullets) : field === "projects" ? [str(e.description), list(e.technologies).length ? `tools: ${list(e.technologies).join(", ")}` : ""].filter(Boolean) : field === "education" ? [str(e.description)].filter(Boolean) : [];
+  const lines = field === "workExperience" ? list(e.achievements) : field === "activities" || field === "volunteering" ? list(e.bullets) : field === "projects" ? [...match().linesOfEntry("projects", e), match().techOf(e).length ? `tools: ${match().techOf(e).join(", ")}` : ""].filter(Boolean) : field === "education" ? [str(e.description)].filter(Boolean) : [];
   return { section: sec, field, entryId: e._id ? String(e._id) : null, title: title || sec, lines: lines.map((l) => str(l, 300)).filter(Boolean) };
 }
 
@@ -274,7 +275,9 @@ const minimumMet = (resume, topic, st) => {
 };
 
 const gapIdentity = (gap) => [gap.key, gap.entryId || gap.entry || ""].join(":");
-const contentGaps = (resume, st) => strengthOf(st, resume).gaps.filter((gap) => gap.section !== "page");
+// coach polish: CGPA is optional and never a coach question (it is asked only when the student picks it: ?topic=education_grade)
+const NOT_ASKED = ["education_grade"];
+const contentGaps = (resume, st) => strengthOf(st, resume).gaps.filter((gap) => gap.section !== "page" && !NOT_ASKED.includes(gap.key));
 
 function advanceReview(st, resume, out) {
   if (st.v3 && v3().reviewFlag(st, resume, out)) return;
@@ -305,7 +308,7 @@ function advance(st, resume, out) {
   for (let guard = 0; guard < 40; guard += 1) {
     if (st.topic === "gaps") {
       if (st.v3 && v3().reviewFlag(st, resume, out)) return;
-      const gaps = strengthOf(st, resume).gaps.filter((g) => g.section !== "page");
+      const gaps = strengthOf(st, resume).gaps.filter((g) => g.section !== "page" && !NOT_ASKED.includes(g.key));
       if (!gaps.length) { st.topic = "done"; st.phase = null; out.done = true; out.messages.push("your resume has what it needs. open the builder to check how full the page is, then pick a template."); return; }
       // fix/coach-v3-flow: a gap the student skipped waits ("deferred"); when only those are left, the student chooses:
       // finish (the rest stays under what's missing) or keep going
@@ -445,7 +448,7 @@ function focusGap(st, resume, g, out) {
       const phase = "did";
       return back("projects", phase, phase === "did" ? projectQuestion(p.name) : QUESTIONS[phase], {
         entryId: String(p._id), field: "projects",
-        facts: { name: str(p.name), did: str(p.description) ? [str(p.description)] : [], tools: list(p.technologies) },
+        facts: { name: str(p.name), did: match().linesOfEntry("projects", p), tools: match().techOf(p) },
       });
     }
     case "experience_bullets": case "experience_strong": case "experience_result": {
@@ -694,6 +697,8 @@ async function detour(st, doc, section, english, original, out) {
     const generic = (english.match(/\b(website|web\s?site|mobile app|app|application|game|bot|blog|portfolio|online store|store|dashboard|tool|prototype)\b/i) || [])[1];
     const name = str(f.name, 80) || (generic ? generic : "");
     if (!name) return askAgain(st, out, "nice, a project! what was it, and what did you make?");
+    const again = st.v3 && !list(f.did).length ? match().findMatch("projects", doc.projects, { name }) : null;
+    if (again) return askDuplicate(st, out, { kind: "quick", field: "projects", entryId: String(again._id), title: str(again.name), entry: { name: match().properCase(capFirst(name)), technologies: list(f.tools) } });
     // feat/coach-v3-ux: it already says what they did: the normal project steps (result, challenges, the rewrite)
     if (list(f.did).length && str(f.name)) { st.phase = "entry"; st.asked = 0; return entryAnswer(st, doc, english, original, out, false, nameIn(original, english)); }
     doc.projects.push({ name: name.charAt(0).toUpperCase() + name.slice(1), description: "", technologies: list(f.tools), ...(st.v3 ? { draft: true } : {}) });
@@ -743,14 +748,17 @@ async function quickSave(st, doc, section, english, original, out) {
   if (section === "projects") {
     const f = await pull(["name", "did", "tools"], "pull out what the project was (a short name), what the student personally did in it, and any tools named.", english, original);
     if (!f.name) return;
-    field = "projects"; entry = { name: capFirst(f.name), description: list(f.did).map(capFirst).join("\n"), technologies: list(f.tools), ...(st.v3 && !list(f.did).length ? { draft: true } : {}) };
+    const pn = match().properCase(capFirst(f.name));
+    field = "projects"; entry = { name: pn, ...match().withLines("projects", {}, list(f.did).map(capFirst)), technologies: match().techOf({ name: pn, technologies: list(f.tools) }), ...(st.v3 && !list(f.did).length ? { draft: true } : {}), ...(list(f.did).length ? { needsFix: true } : {}) };
   } else if (section === "experience" || section === "activities" || section === "volunteering") {
     const f = await pull(["organisation", "role", "did"], section === "experience" ? "pull out where the student worked / interned / tutored / freelanced, their role, and what they did." : "pull out the society / club / team / organisation name, the student's role in it, and what they did.", english, original, ["organisation"]);
     if (!f.organisation && !f.role) return;
     const did = list(f.did).map(capFirst);
     field = ENTRY[section].field;
-    entry = section === "experience" ? { company: f.organisation || "", position: f.role || "", achievements: did, ...datesIn(english, original) } : { organisation: f.organisation || "", role: f.role || "", bullets: did, ...datesIn(english, original) };
+    const pc = match().properCase;
+    entry = section === "experience" ? { company: pc(f.organisation || ""), position: pc(f.role || ""), achievements: did, ...datesIn(english, original) } : { organisation: pc(f.organisation || ""), role: pc(f.role || ""), bullets: did, ...datesIn(english, original) };
     if (st.v3 && !did.length) entry.draft = true;
+    if (did.length) entry.needsFix = true; // the student's own words, not rewritten: listed as a fix ("make this professional")
   } else if (section === "certifications" || section === "awards") {
     const f = await pull(["names", "issuers"], section === "awards" ? "list the award, competition or scholarship names, and who gave each." : "list the certificate or course names, and the platform or organisation for each.", english, original, ["issuers"]);
     const ok = list(f.names).map((n, i) => ({ n, iss: list(f.issuers)[i] || "" })).filter((x) => (section === "awards" ? sectionCheck.awardLike(x.n, x.iss) : sectionCheck.certLike(x.n, x.iss)) && !sectionCheck.projectLike(x.n));
@@ -774,9 +782,79 @@ async function quickSave(st, doc, section, english, original, out) {
     return;
   }
   if (!field || !entry) return;
+  const twin = st.v3 ? match().findMatch(field, doc[field], entry) : null;
+  if (twin) return askDuplicate(st, out, { kind: "quick", field, entryId: String(twin._id), title: match().keyOf(field, twin), entry });
   doc[field].push(entry);
   if (st.v3 && ENTRY[section]) st.covered = [...new Set([...list(st.covered), section])];
   out.cards.push({ ...cardOf(field, doc[field][doc[field].length - 1]), note: `also saved in ${sorter().SECTION_NAME[section] || section}` });
+}
+
+// ---------- coach polish: the same entry told twice, the start date, lines saved in one place ----------
+// "you already added Legalsahulat. should i update it with this new detail?" (update / keep both / cancel)
+function askDuplicate(st, out, dp) {
+  st.dupPending = dp;
+  st.chipsNow = ["update", "keep both", "cancel"];
+  out.messages.push(`you already added ${str(dp.title, 60) || "this"}. should i update it with this new detail?`);
+  out.waiting = true;
+}
+const dupChoice = (original) => {
+  const t = str(original, 80).toLowerCase();
+  if (/^(?:keep both|both|dono|add (?:it )?again|add a new one|new one|a second one)\b/.test(t)) return "keep";
+  if (/^(?:update|update it|yes|yeah|haan|han|ji|ok|merge|add (?:it )?to it)\b/.test(t)) return "update";
+  if (/^(?:cancel|no|nahi|nope|leave it|skip|don'?t)\b/.test(t)) return "cancel";
+  return null;
+};
+// the new entry's details fill what the one already there is missing (its lines stay; new lines come from the rewrite)
+function mergeFields(e, field, entry) {
+  const plain = typeof e.toObject === "function" ? e.toObject() : { ...e };
+  const merged = match().mergeInto(field, plain, entry);
+  for (const k of Object.keys(merged)) {
+    if (k === "_id" || k === "id") continue;
+    if (JSON.stringify(merged[k]) !== JSON.stringify(plain[k])) e[k] = merged[k];
+  }
+}
+async function resolveDup(st, doc, dp, pick, out) {
+  const e = entryOf(doc, dp.field, dp.entryId);
+  if (pick === "cancel") {
+    out.messages.push(`ok, i've left ${str(dp.title, 60) || "it"} as it is.`);
+    if (dp.kind === "entry" && st.topic === dp.topic) nextTopic(st);
+    return;
+  }
+  if (dp.kind === "entry") {
+    st.topic = dp.topic; st.phase = "entry"; st.asked = dp.asked || 0;
+    st.dupReuse = dp.f; st.dupMode = pick === "update" && e ? "update" : "keep";
+    return entryAnswer(st, doc, dp.text, dp.original, out, false, dp.named);
+  }
+  if (pick === "update" && e) {
+    const before = match().linesOfEntry(dp.field, typeof e.toObject === "function" ? e.toObject() : e).length;
+    mergeFields(e, dp.field, dp.entry);
+    const now = match().linesOfEntry(dp.field, typeof e.toObject === "function" ? e.toObject() : e).length;
+    if (now > before && dp.entry.needsFix) e.needsFix = true;
+    if (now && e.draft) e.draft = undefined;
+    doc.markModified(dp.field);
+    out.cards.push({ ...cardOf(dp.field, e), note: "updated with your new detail" });
+    out.messages.push(`done: i added that to ${str(dp.title, 60) || "it"}.`);
+    return;
+  }
+  doc[dp.field].push(dp.entry);
+  out.cards.push(cardOf(dp.field, doc[dp.field][doc[dp.field].length - 1]));
+  out.messages.push("ok, i've added it as a separate entry.");
+}
+// "when did you start at tdc Company?" (a job with "still doing it" and no start)
+const startQuestion = (e) => `when did you start at ${str(e.company || e.organisation || e.position || e.role, 60) || "it"}? e.g. "Jul 2024"`;
+// an entry's lines, in one place: a project's bullets (its description holds the same lines for older apps), a job's
+// achievements, a society's bullets. needsFix: the student's own words, kept because the AI couldn't rewrite them.
+function saveLines(doc, field, e, lines, { replace = false, needsFix = false } = {}) {
+  const M = match();
+  const plain = typeof e.toObject === "function" ? e.toObject() : e;
+  const all = replace ? [] : M.linesOfEntry(field, plain);
+  const seen = new Set(all.map(M.norm));
+  list(lines).map((l) => str(l, 400)).filter(Boolean).forEach((l) => { if (!seen.has(M.norm(l))) { seen.add(M.norm(l)); all.push(l); } });
+  const set = M.withLines(field, plain, all);
+  for (const k of Object.keys(set)) e[k] = set[k];
+  if (all.length && e.draft) e.draft = false;
+  e.needsFix = needsFix ? true : undefined;
+  doc.markModified(field);
 }
 async function saveParts(st, doc, parts, original, out) {
   for (const p of list(parts).slice(0, 3)) if (p && p.section && p.text) await quickSave(st, doc, p.section, p.text, original, out);
@@ -890,7 +968,9 @@ async function entryAnswer(st, doc, text, original, out, skip, named) {
       if (st.asked === 0 && !st.entryId) { markNone(doc, t); out.messages.push(NONE_MESSAGE[t] || "no problem."); }
       nextTopic(st); return;
     }
-    const f = t === "projects"
+    const reuse = st.dupReuse; const dupMode = st.dupMode;
+    delete st.dupReuse; delete st.dupMode;
+    const f = reuse ? reuse : t === "projects"
       ? await pull(["name", "did", "tools"], "pull out the project's name (or a short description of what it was), what the student personally did in it, and any tools or technologies named. If they only describe what the team or app did, leave did empty.", text, original)
       : await pull(["organisation", "role", "did"], t === "experience" ? "pull out where the student worked / interned / tutored / freelanced (the organisation, platform or 'family business'), their role, and what they did." : "pull out the society / club / team / organisation name, the student's role in it, and what they did.", text, original, ["organisation"]);
     const title = t === "projects" ? f.name : f.organisation || f.role;
@@ -898,19 +978,32 @@ async function entryAnswer(st, doc, text, original, out, skip, named) {
       return askAgain(st, out, "An assignment counts. What was the topic and what did you hand in? For example: a competitor analysis for a marketing class, or a prototype of a campus ride-sharing app.");
     }
     if (!title) return askAgain(st, out, E.again);
-    const entry = t === "projects" ? { name: f.name.charAt(0).toUpperCase() + f.name.slice(1), description: "", technologies: list(f.tools) }
-      : t === "experience" ? { company: f.organisation || "", position: f.role || "", achievements: [], ...datesIn(text, original) } : { organisation: f.organisation || "", role: f.role || "", bullets: [], ...datesIn(text, original) };
+    const M = match();
+    // coach polish: names with capitals ("tdc company" → "tdc Company"); a project's tools never its own name
+    const pname = M.properCase(f.name ? f.name.charAt(0).toUpperCase() + f.name.slice(1) : "");
+    const entry = t === "projects" ? { name: pname, description: "", bullets: [], technologies: M.techOf({ name: pname, technologies: list(f.tools) }) }
+      : t === "experience" ? { company: M.properCase(f.organisation || ""), position: M.properCase(f.role || ""), achievements: [], ...datesIn(text, original) } : { organisation: M.properCase(f.organisation || ""), role: M.properCase(f.role || ""), bullets: [], ...datesIn(text, original) };
     if (st.v3) entry.draft = true; // feat/coach-guide: off the PDF until it has a line (kept lines clear it)
-    doc[E.field].push(entry);
-    st.entryId = String(doc[E.field][doc[E.field].length - 1]._id);
+    // coach polish: the same entry again ("Legalsahulat" told twice): asked first, never a second copy by itself
+    const same = st.v3 && dupMode !== "keep" ? M.findMatch(E.field, doc[E.field], entry) : null;
+    if (same && dupMode !== "update") return askDuplicate(st, out, { kind: "entry", topic: t, field: E.field, entryId: String(same._id), title: M.keyOf(E.field, same), f, text, original, named, asked: st.asked });
+    if (same) {
+      mergeFields(same, E.field, entry);
+      st.entryId = String(same._id);
+    } else {
+      doc[E.field].push(entry);
+      st.entryId = String(doc[E.field][doc[E.field].length - 1]._id);
+    }
     st.field = E.field;
     st.tries = 0;
     st.facts = { name: f.name || "", organisation: f.organisation || f.name || "", role: f.role || "", did: t === "projects" && onlyTeamClaim(text) ? [] : list(f.did), tools: list(f.tools) };
     st.asked += 1;
-    out.cards.push(cardOf(E.field, entryOf(doc, E.field, st.entryId)));
-    st.phase = t !== "projects" && !(entry.startDate || entry.current) ? "dates" : "did";
+    out.cards.push(same ? { ...cardOf(E.field, entryOf(doc, E.field, st.entryId)), note: `updating ${M.keyOf(E.field, same)}` } : cardOf(E.field, entryOf(doc, E.field, st.entryId)));
+    // coach polish: a job (or role) needs its start, also when it's "still doing it"
+    const cur = entryOf(doc, E.field, st.entryId) || entry;
+    st.phase = t !== "projects" && !cur.startDate ? "dates" : "did";
     if (st.phase === "did" && (t === "projects" ? !factsFor(st).length : thin(st.facts.did))) { if (st.v3) nameOnlyWarning(st, out); out.messages.push(st.v3 ? await v3().ownQuestion(st, plainOf(doc), out, t === "projects" ? projectQuestionFor(st, st.facts.name) : QUESTIONS.did) : t === "projects" ? projectQuestionFor(st, st.facts.name) : QUESTIONS.did); out.waiting = true; return; }
-    if (st.phase === "dates") { out.messages.push(QUESTIONS.dates); out.waiting = true; return; }
+    if (st.phase === "dates") { out.messages.push(cur.current ? startQuestion(cur) : QUESTIONS.dates); out.waiting = true; return; }
     return followUp(st, doc, out);
   }
   const e = entryOf(doc, st.field || E.field, st.entryId);
@@ -1011,7 +1104,7 @@ async function followUp(st, doc, out, afterResult = false) {
     out.waiting = true;
     return;
   }
-  if (st.v3) return v3().challengeOrRewrite(st, doc, out, did, { afterEntry, askAgain, projectQuestion, entryOf, ENTRY });
+  if (st.v3) return v3().challengeOrRewrite(st, doc, out, did, { afterEntry, askAgain, projectQuestion, entryOf, ENTRY, saveLines, cardOf });
   const section = { projects: "projects", experience: "workExperience", activities: "activities" }[t];
   let r = {};
   try { r = await coach({ action: "bullets", facts: { section, role: st.facts.role, organisation: st.facts.organisation || st.facts.name, did, tools: list(st.facts.tools), size: t === "projects" ? "" : st.facts.result || "", proud: t === "projects" ? st.facts.result || "" : "" } }); } catch (e) { r = {}; }
@@ -1019,10 +1112,20 @@ async function followUp(st, doc, out, afterResult = false) {
   if (t === "projects") {
     lines = lines.filter((line) => projectContributionIn(line) &&
       (!unverifiedPerformance(line) || did.some((fact) => saidIn(fact)(line)) || saidIn(st.facts.result || "")(line)));
-    if (!lines.length) lines = did.slice(0, 2).map((fact) => {
-      const line = fact.replace(/^I (?:personally )?/i, "").replace(/[.!?]+$/, "");
-      return line.charAt(0).toUpperCase() + line.slice(1) + ".";
-    });
+    if (!lines.length) {
+      // coach polish: the AI couldn't write lines: the student's words are saved as a draft marked "needs fix"
+      const raw = did.slice(0, 2).map((fact) => {
+        const line = fact.replace(/^I (?:personally )?/i, "").replace(/[.!?]+$/, "");
+        return line.charAt(0).toUpperCase() + line.slice(1) + ".";
+      });
+      const pe = entryOf(doc, st.field || ENTRY[t].field, st.entryId);
+      if (raw.length && pe) {
+        saveLines(doc, st.field || ENTRY[t].field, pe, raw, { needsFix: true });
+        out.cards.push({ ...cardOf(st.field || ENTRY[t].field, pe), note: "needs fix: tap \"make this professional\" later" });
+        out.messages.push("i couldn't rewrite this right now, so i saved your words as a draft marked \"needs fix\". you can make it professional from your fixes.");
+        return afterEntry(st, doc, out);
+      }
+    }
   }
   const q = list(r.questions).find((x) => x.key === "size");
   if (!lines.length) {
@@ -1096,7 +1199,7 @@ function countsOf(r) {
 function entryLines(f, e) {
   if (f === "workExperience") return [...list(e.achievements), ...str(e.description, 4000).split("\n")].map((l) => str(l)).filter(Boolean);
   if (f === "activities" || f === "volunteering") return [...list(e.bullets), ...str(e.description, 4000).split("\n")].map((l) => str(l)).filter(Boolean);
-  if (f === "projects") return [...list(e.bullets), ...str(e.description, 4000).split("\n")].map((l) => str(l)).filter(Boolean);
+  if (f === "projects") return match().linesOfEntry("projects", e); // coach polish: bullets and their description mirror, once
   return [];
 }
 // the admin counts' filters: the university (a name) and the target role's kit (never the role as typed)
@@ -1176,7 +1279,7 @@ function uxOf(st, plain, quality, session, gaps) {
     const page = pageOfDoc(plain);
     const report = V4.scoreV4(plain, { page });
     const check = V4.recruiterCheck(plain, { page }, report);
-    out.v4 = { score: report.score, label: report.label, labelKey: report.labelKey, parts: report.parts, top: report.top, caps: report.caps, page: report.page, check };
+    out.v4 = { score: report.score, label: report.label, labelKey: report.labelKey, parts: report.parts, top: report.top, caps: report.caps, page: report.page, check, fixes: report.fixes || [], duplicates: report.duplicates || [] };
     out.progress = { ...out.progress, score: report.score, label: report.label, labelKey: report.labelKey };
     out.tips = v4Tips(report);
     if (out.finish) {
@@ -1193,6 +1296,10 @@ const STEP_TOPIC = { projects: "projects", experience: "experience", activities:
 function v4Tips(report) {
   const contactKey = (t) => (/linkedin|portfolio/i.test(t) ? "linkedin" : /phone/i.test(t) ? "phone" : /email/i.test(t) ? "email" : /city/i.test(t) ? "city" : /name/i.test(t) ? "name" : null);
   const tips = list(report.misplaced).map((m) => ({ key: null, entryId: m.entryId, text: `move "${str(m.title, 40)}" to ${m.to === "workExperience" ? "experience" : "projects"}`, why: `it reads like ${m.to === "workExperience" ? "a job" : "a project"}, so it doesn't count where it is now.`, required: true, stepKey: m.field, move: { field: m.field, entryId: m.entryId, to: m.to === "workExperience" ? "experience" : "projects" } }));
+  // coach polish: what keeps it from "ready to send" first, each with its one-tap action (merge, make professional,
+  // capitals) or the entry to open (a start date)
+  const POLISH_WHY = { duplicate: "the same entry twice looks careless to a recruiter", start_date: "a job needs when it started, not only \"Present\"", one_line: "one plain line doesn't show what you did: 2–4 bullets do", name_case: "names in small letters look unfinished", summary_repeat: "the summary should add something, not repeat your lines" };
+  list(report.fixes).filter((f) => POLISH_WHY[f.part]).forEach((f) => tips.push({ key: null, entryId: f.entryId || (f.professional && f.professional.entryId) || null, text: str(f.text, 160), why: POLISH_WHY[f.part], required: true, stepKey: f.stepKey, code: f.part, ...(f.merge ? { merge: f.merge } : {}), ...(f.professional ? { professional: f.professional } : {}), ...(f.tidy ? { tidy: f.tidy } : {}), ...(f.field ? { field: f.field } : {}) }));
   const parts = list(report.parts).filter((p) => p.next).sort((x, y) => (y.points - y.got) - (x.points - x.got));
   for (const p of parts) {
     const key = p.next.stepKey === "personal" ? contactKey(p.next.text) : STEP_TOPIC[p.next.stepKey] || null;
@@ -1342,7 +1449,11 @@ async function sayTurn(userId, resumeId, raw, ctx = {}) {
   const sp = st.v3 ? st.sortPending : null;
   delete st.sortPending;
   const pick = sp && original ? sortChoice(sp, original) : null;
-  if (!original) repeat("type or say your answer, or say skip.");
+  const dp = st.v3 ? st.dupPending : null; // coach polish: "update / keep both / cancel"
+  delete st.dupPending;
+  const dpick = dp && original ? dupChoice(original) : null;
+  if (dpick) await resolveDup(st, doc, dp, dpick, out);
+  else if (!original) repeat("type or say your answer, or say skip.");
   else if (pick === "other") { out.messages.push(sp.question ? `ok, tell me a bit more, then. ${sp.question}` : "ok, tell me a bit more about it."); out.waiting = true; }
   else if (pick === "move") {
     const S = sorter();
@@ -1536,9 +1647,7 @@ async function keep(userId, resumeId, { entryId, lines, originals, kind } = {}, 
   if (!e) throw new ChatError(404, "ENTRY_GONE", "that entry isn't on your resume any more");
   const replace = st.v3 && pending.replace && !pending.replaced;
   if (e.draft) e.draft = false; // feat/coach-guide: it has a line now, so it shows on the resume
-  if (field === "workExperience") { e.achievements = [...(replace ? [] : list(e.achievements)), ...kept]; if (replace) e.description = ""; }
-  else if (field === "activities" || field === "volunteering") { e.bullets = [...(replace ? [] : list(e.bullets)), ...kept]; if (replace) e.description = ""; }
-  else if (field === "projects") { e.description = [replace ? "" : str(e.description), ...kept].filter(Boolean).join("\n"); if (replace) e.bullets = []; }
+  if (field === "workExperience" || field === "activities" || field === "volunteering" || field === "projects") saveLines(doc, field, e, kept, { replace, needsFix: !!pending.fallback && !replace });
   else if (field === "education" && st.v3) e.description = [replace ? "" : str(e.description), ...kept].filter(Boolean).join("\n");
   doc.markModified(field);
   out.cards.push(cardOf(field, e));
