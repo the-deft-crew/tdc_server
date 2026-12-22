@@ -337,7 +337,10 @@ function recruiterCheck(resume, opts, report) {
   const forRole = s.role ? 'for ' + s.role : 'for the role you want';
   const nothingEmpty = !s.empty.length;
   let key = s.score >= 70 ? 'shortlisted' : s.score >= 40 ? 'maybe' : 'rejected';
-  if (key === 'shortlisted' && (!nothingEmpty || s.page.fill < 0.6 || !s.role)) key = 'maybe';
+  // coach polish: a duplicate, a job with no start date, a one-line entry, names in small letters, a repeated summary
+  const POLISH_REASON = { duplicate: 'the same entry appears twice', start_date: 'a job has no start date', one_line: 'an entry is only one plain line', name_case: 'names are written in small letters', summary_repeat: 'the summary repeats your experience' };
+  const polishHolds = s.caps.some((c) => POLISH_REASON[c.code]);
+  if (key === 'shortlisted' && (!nothingEmpty || s.page.fill < 0.6 || !s.role || polishHolds)) key = 'maybe';
   const verdict = (key === 'shortlisted' ? 'likely shortlisted ' : key === 'maybe' ? 'maybe ' : 'likely rejected ') + forRole;
   const byGap = s.parts.slice().sort((a, b) => (b.points - b.got) / b.points - (a.points - a.got) / a.points);
   const REASON = {
@@ -365,7 +368,7 @@ function recruiterCheck(resume, opts, report) {
     }
   } else {
     // a cap that holds the score down is always one of the reasons
-    s.caps.forEach((c) => { if (reasons.length < 3) reasons.push({ text: c.code === 'empty' ? 'something on it is empty' : REASON.page, fix: c.text, stepKey: c.stepKey }); });
+    s.caps.forEach((c) => { if (reasons.length < 3) reasons.push({ text: POLISH_REASON[c.code] || (c.code === 'empty' ? 'something on it is empty' : REASON.page), fix: c.text, stepKey: c.stepKey }); });
     // a short or overlong page is always one of them too
     const pg = s.parts.find((p) => p.key === 'page');
     if ((s.page.fill < 0.6 || s.page.pages > 1) && pg && pg.next && !reasons.some((x) => x.fix === pg.next.text)) reasons.push({ text: REASON.page, fix: pg.next.text, stepKey: pg.next.stepKey });

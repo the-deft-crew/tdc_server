@@ -52,6 +52,9 @@ check("an old project's description is read as its bullets", JSON.stringify(M.li
   const a = F.after(b);
   const sa = scoreV4(a);
   check(`after merge + bullets + start date + capitals: 85+ "ready to send" (${sa.score}, ${sa.label})`, sa.score >= 85 && sa.labelKey === "ready", JSON.stringify(sa.caps) + " " + sa.fixes.map((f) => f.text).join(" | "));
+  const { recruiterCheck } = reqS("./utils/resumeScoreV4");
+  const rcB = recruiterCheck(F.before(), {}); const rcA = recruiterCheck(F.after(), {});
+  check("recruiter check: \"maybe\" while the duplicate holds the score, with it as a reason; \"likely shortlisted\" after the fixes", rcB.verdictKey === "maybe" && rcB.reasons[0].text === "the same entry appears twice" && rcA.verdictKey === "shortlisted", rcB.verdict + " | " + rcA.verdict);
   check("…and none of those fixes is left", !sa.fixes.some((f) => f.merge || f.professional || f.tidy || /start date/.test(f.text)));
   // one fix at a time: still below "ready to send" until all are done
   const onlyMerged = { ...b, projects: [a.projects[0], b.projects[2]] };
