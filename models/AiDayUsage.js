@@ -5,13 +5,14 @@
 //   kind "spell": AI spelling checks of resume text, RATE_LIMIT_RESUME_SPELL_DAY_MAX
 //   kind "assist": coach v4 "improve with AI" calls (lines, summary, skills), RATE_LIMIT_RESUME_ASSIST_DAY_MAX (default 30)
 //   kind "transcribe": voice answers turned into text, RATE_LIMIT_TRANSCRIBE_DAY_MAX (default 40)
+//   kind "agent": coach agent turns (feat/coach-agent), RATE_LIMIT_COACH_AGENT_DAY_MAX (default 25)
 // Rows remove themselves 2 days after the day they count (TTL on expiresAt).
 const mongoose = require("mongoose");
 
 const schema = new mongoose.Schema(
   {
     user: { type: String, required: true, maxlength: 40 },
-    kind: { type: String, required: true, enum: ["coach", "spell", "assist", "transcribe"] },
+    kind: { type: String, required: true, enum: ["coach", "spell", "assist", "transcribe", "agent"] },
     day: { type: String, required: true, maxlength: 10 }, // "2026-12-13", Karachi time
     n: { type: Number, default: 0, min: 0 },
     expiresAt: { type: Date, required: true },

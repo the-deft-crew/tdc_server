@@ -78,6 +78,8 @@ const assistBudget = dayBudget("assist", "RATE_LIMIT_RESUME_ASSIST_DAY_MAX", 30)
 // coach input (owner, 22 Dec): voice answers turned into text, their own cap so talking never uses up the AI writing
 // help. RATE_LIMIT_TRANSCRIBE_DAY_MAX (default 40)
 const transcribeBudget = dayBudget("transcribe", "RATE_LIMIT_TRANSCRIBE_DAY_MAX", 40);
+// feat/coach-agent: one per student message to the coach agent (taps on its buttons are free)
+const agentBudget = dayBudget("agent", "RATE_LIMIT_COACH_AGENT_DAY_MAX", 25);
 
 const envKey = (name, part) => `RATE_LIMIT_${name.toUpperCase()}_${part}`;
 const positive = (raw, fallback) => {
@@ -111,4 +113,4 @@ function perUser(name) {
   });
 }
 
-module.exports = { perUser, settings, LIMITS, coachModelBudget, spellBudget, assistBudget, transcribeBudget, dayBudget, karachiDay };
+module.exports = { perUser, settings, LIMITS, coachModelBudget, spellBudget, assistBudget, transcribeBudget, agentBudget, dayBudget, karachiDay };
