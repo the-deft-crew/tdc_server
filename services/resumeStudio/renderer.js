@@ -59,7 +59,9 @@ const shownUrl = (u) => String(u).replace(/^https?:\/\//i, "").replace(/\/$/, ""
  * @returns Promise<Buffer>
  */
 function render(content, { draft = false } = {}) {
-  const c = content;
+  // fix/coach-input: the resume is always English: a line in another script or Roman Urdu is never printed (left out;
+  // the score shows it as "this line isn't in English" and the builder offers "tap to translate")
+  const c = require("../../utils/resumeEnglish").englishOnly(content);
   const doc = new PDFDocument({ size: "A4", margins: { top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN }, info: { Title: safeKeepingUrdu(`${c.personalInfo.firstName} ${c.personalInfo.lastName} - Resume`), Creator: "TDC Resume Studio" } });
   const chunks = [];
   doc.on("data", (b) => chunks.push(b));

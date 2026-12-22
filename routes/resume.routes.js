@@ -1,5 +1,7 @@
 const express = require('express');
 const router = express.Router();
+// fix/coach-input: resume text the English guard couldn't translate (models/Resume.js) → the friendly line, nothing saved
+const sendNotEnglish = (res, e) => { if (!e || e.code !== 'NOT_ENGLISH') return false; res.status(422).json({ success: false, code: 'NOT_ENGLISH', message: e.message, error: e.message, sections: e.sections || [] }); return true; };
 
 // Resume Studio (FLAG_RESUME_STUDIO_V2) students don't see simulated hiring verdicts, HR scorecards or
 // percentile ranks in any /api/resume reply; neither does the coach v4 app. Without an AI answer nobody gets made-up
@@ -359,6 +361,7 @@ router.post('/', auth, rejectGuest, checkResumeLimit, async (req, res) => {
       message: 'Resume created successfully'
     });
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     console.error('❌ Create resume error:', error);
     res.status(500).json({
       success: false,
@@ -383,6 +386,7 @@ router.get('/', auth, async (req, res) => {
       maxCreations: MAX_LIFETIME_RESUME_CREATIONS
     });
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     console.error('Get resumes error:', error);
     res.status(500).json({
       success: false,
@@ -405,6 +409,7 @@ router.get('/primary', auth, async (req, res) => {
     }
     res.json({ success: true, data: resume });
   } catch (err) {
+    if (sendNotEnglish(res, err)) return;
     res.status(500).json({ success: false, error: require("../utils/safeError")(err) });
   }
 });
@@ -421,6 +426,7 @@ router.post('/enhance-text', auth, rejectGuest, aiReady, resumeAiLimit, async (r
     const r = await require('../services/resumeAi').enhance({ text, context });
     res.json({ success: true, enhanced: r.enhanced, unchanged: !!r.unchanged });
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     console.error('Enhance text error:', error);
     res.status(500).json({ success: false, error: require("../utils/safeError")(error) || 'Failed to enhance text' });
   }
@@ -435,6 +441,7 @@ router.post('/suggest-skills', auth, rejectGuest, aiReady, resumeAiLimit, async 
     const suggestions = await require('../services/resumeAi').suggestSkills({ currentSkills, targetRole });
     res.json({ success: true, suggestions });
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     console.error('Skill suggestions error:', error);
     res.status(500).json({ success: false, error: require("../utils/safeError")(error) || 'Failed to get suggestions' });
   }
@@ -561,6 +568,7 @@ router.post('/upload',
     console.log(`[${new Date().toISOString()}] 🚀 Response sent. Total request duration: ${totalDuration}ms`);
     res.json(responseData);
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     const totalDuration = Date.now() - startTime;
     console.error(`[${new Date().toISOString()}] ❌ Upload resume error after ${totalDuration}ms:`, error);
     if (req.file && req.file.filename) {
@@ -632,6 +640,7 @@ router.get('/profile-facts', auth, rejectGuest, async (req, res) => {
     } catch (e) { hires = []; }
     res.json({ success: true, data: { user: u || {}, profile, hires } });
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     console.error('Profile facts error:', error.message);
     res.status(500).json({ success: false, error: 'Something went wrong' });
   }
@@ -656,6 +665,7 @@ router.get('/:id', auth, async (req, res) => {
       data: resume
     });
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     console.error('Get resume error:', error);
     res.status(500).json({
       success: false,
@@ -822,6 +832,7 @@ router.put('/:id', auth, rejectGuest, async (req, res) => {
       message: 'Resume updated successfully'
     });
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     console.error('❌ Update resume error:', error);
     res.status(500).json({
       success: false,
@@ -844,6 +855,7 @@ router.post('/:id/layout', auth, rejectGuest, async (req, res) => {
     const report = resume.strengthReport();
     res.json({ success: true, data: { layout: resume.layout, strength: resume.strength, gaps: report.gaps, page: report.page } });
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     console.error('Resume layout error:', error.message);
     res.status(500).json({ success: false, error: 'Something went wrong' });
   }
@@ -889,6 +901,7 @@ router.delete('/:id', auth, rejectGuest, async (req, res) => {
       maxCreations: MAX_LIFETIME_RESUME_CREATIONS
     });
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     console.error('Delete resume error:', error);
     res.status(500).json({
       success: false,
@@ -923,6 +936,7 @@ router.get('/:id/recommendations', auth, async (req, res) => {
       data: recommendations
     });
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     console.error('Get recommendations error:', error);
     res.status(500).json({
       success: false,
@@ -970,6 +984,7 @@ router.put('/:id/template', auth, rejectGuest, async (req, res) => {
       message: 'Template updated successfully'
     });
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     console.error('Update template error:', error);
     res.status(500).json({
       success: false,
@@ -1098,6 +1113,7 @@ router.get('/:id/analytics', auth, async (req, res) => {
       data: analytics
     });
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     console.error('Get analytics error:', error);
     res.status(500).json({
       success: false,
@@ -1146,6 +1162,7 @@ router.get('/:id/debug', auth, async (req, res) => {
       data: debugInfo
     });
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     console.error('Debug resume error:', error);
     res.status(500).json({
       success: false,
@@ -1216,6 +1233,7 @@ router.get('/:id/career-profile', auth, async (req, res) => {
       }
     });
   } catch (err) {
+    if (sendNotEnglish(res, err)) return;
     console.error('Career profile fetch error:', err);
     res.status(500).json({ success: false, error: require("../utils/safeError")(err) });
   }
@@ -1242,6 +1260,7 @@ router.post('/:id/career-profile/refresh', auth, rejectGuest, async (req, res) =
       req.user._id.toString()
     ));
   } catch (err) {
+    if (sendNotEnglish(res, err)) return;
     res.status(500).json({ success: false, error: require("../utils/safeError")(err) });
   }
 });
@@ -1284,6 +1303,7 @@ router.patch('/:id/version-tag', auth, rejectGuest, async (req, res) => {
 
     res.json({ success: true, data: resume, message: 'Version tag updated' });
   } catch (err) {
+    if (sendNotEnglish(res, err)) return;
     console.error('Version tag update error:', err);
     res.status(500).json({ success: false, error: require("../utils/safeError")(err) });
   }
@@ -1337,6 +1357,7 @@ router.post('/:id/duplicate', auth, rejectGuest, checkResumeLimit, async (req, r
       maxCreations: MAX_LIFETIME_RESUME_CREATIONS
     });
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     console.error('Duplicate resume error:', error);
     res.status(500).json({ success: false, error: require("../utils/safeError")(error) || 'Failed to duplicate resume' });
   }
@@ -1378,6 +1399,7 @@ router.post('/:id/tailor', auth, rejectGuest, aiReady, checkResumeLimit, async (
       data: tailoredResume
     });
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     console.error('❌ Tailor resume error:', error);
     res.status(500).json({
       success: false,
@@ -1406,6 +1428,7 @@ router.get('/:id/pdf', auth, async (req, res) => {
 
     generateResumePDF(resume, res);
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     console.error('❌ Export PDF error:', error);
     // Only send error json if headers haven't been sent yet
     if (!res.headersSent) {
@@ -1457,6 +1480,7 @@ router.post('/:id/check-fit', auth, async (req, res) => {
       message: result.message
     });
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     console.error('❌ Check fit error:', error);
     res.status(500).json({
       success: false,
@@ -1516,6 +1540,7 @@ router.post('/:id/optimize', auth, rejectGuest, aiReady, checkResumeLimit, async
       data: tailoredResume
     });
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     console.error('❌ Optimize resume error:', error);
     res.status(500).json({
       success: false,
@@ -1652,6 +1677,7 @@ router.post('/:id/ai-optimize', auth, rejectGuest, aiReady, async (req, res) => 
       message: 'Resume optimized using AI Resume Intelligence Engine'
     });
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     console.error('❌ AI Resume Intelligence Engine error:', error);
     res.status(500).json({
       success: false,
@@ -1726,6 +1752,7 @@ router.get('/:id/ai-pdf', auth, aiReady, async (req, res) => {
     generateResumePDF(resume, res);
 
   } catch (error) {
+    if (sendNotEnglish(res, error)) return;
     console.error('❌ AI-Enhanced PDF generation error:', error);
 
     // Only send error json if headers haven't been sent yet

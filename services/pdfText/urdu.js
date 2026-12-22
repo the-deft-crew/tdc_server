@@ -217,8 +217,9 @@ function contentHasArabic(v, seen = new WeakSet()) {
 /** What the student is told before export: { urdu: "none" | "included" | "not_included", message } */
 function pdfStatus(content) {
   if (!contentHasArabic(content)) return { urdu: "none", message: null };
-  if (supported()) return { urdu: "included", message: null };
-  return { urdu: "not_included", message: "Urdu text can't be included in this PDF right now: lines in Urdu will be left out. Write them in English, or export later." };
+  // fix/coach-input (owner, 22 Dec): the resume is always English. Urdu / Sindhi is input only: lines in it are never
+  // printed (utils/resumeEnglish.js), whether or not the font could draw them.
+  return { urdu: "not_included", message: "lines that aren't in English are left out of the PDF: translate them in the builder (your resume is always in English)." };
 }
 
 module.exports = { hasArabic, supported, withoutArabic, paragraph, heightOf, contentHasArabic, pdfStatus, FONTS };

@@ -426,6 +426,17 @@ resumeSchema.index({ user: 1 });
 resumeSchema.index({ 'targetJob.jobTitle': 1 });
 resumeSchema.index({ createdAt: -1 });
 
+// fix/coach-input: the resume is always English. Every save first goes through the English guard
+// (services/resumeEnglishGuard.js): text in another script is translated (or the save stops with NOT_ENGLISH),
+// Roman Urdu lines are rewritten (or kept as a "needs fix" draft). Runs before the strength and the name below.
+resumeSchema.pre('save', async function () {
+  await require('../services/resumeEnglishGuard').guardDoc(this);
+});
+// the same for a direct update of resume text ($set of a section or a path inside one)
+resumeSchema.pre(['updateOne', 'findOneAndUpdate', 'updateMany'], async function () {
+  await require('../services/resumeEnglishGuard').guardUpdate(this);
+});
+
 // Pre-save middleware
 resumeSchema.pre('save', function () {
   this.updatedAt = new Date();

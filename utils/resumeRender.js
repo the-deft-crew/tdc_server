@@ -287,8 +287,92 @@ const shortLink = (u) => {
 // feat/coach-guide: an entry the coach added with only a name (draft: true) stays off the page until it has a line
 const DRAFT_LINES = { workExperience: (e) => [...list(e.achievements), e.description], projects: (e) => [...list(e.bullets), e.description], activities: (e) => [...list(e.bullets), e.description], volunteering: (e) => [...list(e.bullets), e.description] };
 const isDraft = (f, e) => !!(e && e.draft && !DRAFT_LINES[f](e).some((l) => str(l)));
+// ---------- fix/coach-input: the resume is always English ----------
+// Text in another script (Urdu / Sindhi / Arabic, Devanagari, …) or Roman Urdu is never printed: withoutDrafts() leaves
+// those lines out. utils/resumeEnglish.js (also shared) builds the score's fix and the server's save guard on these.
+const NON_LATIN = /[\u0370-\u03FF\u0400-\u04FF\u0590-\u05FF\u0600-\u06FF\u0700-\u08FF\u0900-\u0DFF\u0E00-\u0E7F\u1100-\u11FF\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+const ARABIC = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+const DEVANAGARI = /[\u0900-\u097F]/;
+
+// common Roman Urdu words that are not English words (no "main", "is", "us", "me", "the", "to", "par")
+const ROMAN = new Set(('maine mainay mainey mene meine humne hamne hum ham kiya kia kiye kiyaa banaya banayi banai banaye bnaya bnai ' +
+  'tha thi thay thy hai hain hy hein ke ki ka ko liye liya lia sath saath mein mai aur bhi nahi nahin ek aik apna apni apne ' +
+  'wala wali wale karta karti karte kar kara karna gaya gayi gai hua hui huay raha rahi rahe sakta sakti chahta chahti kaam ' +
+  'dukaan dukan bohat bohot bahut zyada ziada jab sab yeh ye woh wo iss uss jo jis kuch kuchh tak se seekha sikha sikhaya ' +
+  'parhai parhaya parhata padhaya padhata mera meri mere hamara hamari unka unki logon logo walay waale').split(' '));
+const WORDS = (s) => String(s || '').toLowerCase().split(/[^a-z']+/).filter(Boolean);
+
+const enStr = (v) => (typeof v === 'string' ? v : '');
+function nonLatin(text) { return NON_LATIN.test(enStr(text)); }
+function scriptOf(text) { const t = enStr(text); return ARABIC.test(t) ? 'arabic' : DEVANAGARI.test(t) ? 'devanagari' : NON_LATIN.test(t) ? 'other' : null; }
+function romanUrdu(text) {
+  const t = enStr(text);
+  if (!t || nonLatin(t)) return false;
+  if (/\bke\s+liye\b|\bkay\s+liye\b/i.test(t)) return true;
+  const w = WORDS(t);
+  if (w.length < 2) return false;
+  const hits = w.filter((x) => ROMAN.has(x));
+  return new Set(hits).size >= 2 && hits.length / w.length >= 0.2;
+}
+const notEnglishText = (t, roman) => nonLatin(t) || (roman && romanUrdu(t));
+
+// the resume's own text (contact details, links, dates and ids are left alone)
+const SKIP_KEY = /(^_id$|^id$|url|link|email|phone|photo|date|^current$|^level$|^proficiency$|^draft$|^needsFix$|^source|^origin|^key$|^code$)/i;
+const CONTENT = ['personalInfo', 'professionalSummary', 'targetJob', 'targetJobs', 'workExperience', 'education', 'projects', 'skills', 'certifications', 'awards', 'languages', 'activities', 'volunteering', 'achievements', 'coursework', 'interests', 'references'];
+// where Roman Urdu is looked for: the lines a student writes in sentences (a title or a name can't be Roman Urdu)
+const LINE_KEY = /^(summary|description|achievements|bullets|responsibilities|highlights|details)$/i;
+
+/** a copy for printing: lines that aren't English are left out (a description keeps its other lines) */
+function englishOnly(resume) {
+  const r = resume || {};
+  const clean = (v, lineish) => {
+    if (typeof v === 'string') {
+      if (!notEnglishText(v, lineish)) return v;
+      if (v.indexOf('\n') >= 0) return v.split('\n').filter((l) => !notEnglishText(l, lineish)).join('\n');
+      return '';
+    }
+    if (Array.isArray(v)) {
+      const kept = v.map((x) => clean(x, lineish));
+      return kept.filter((x, i) => !(typeof v[i] === 'string' && x === '' && v[i] !== ''));
+    }
+    if (v && typeof v === 'object' && !(v instanceof Date)) {
+      const o = {};
+      Object.keys(v).forEach((k) => { o[k] = SKIP_KEY.test(k) ? v[k] : clean(v[k], LINE_KEY.test(k)); });
+      return o;
+    }
+    return v;
+  };
+  if (!notEnglish(r).length) return r;
+  const out = { ...r };
+  CONTENT.forEach((f) => { if (r[f] != null) out[f] = clean(r[f], LINE_KEY.test(f)); });
+  return out;
+}
+
+/** every text on the resume that isn't English: [{ path, field, entryId, key, text, kind: 'script' | 'roman' }] */
+function notEnglish(resume, opts) {
+  const roman = !(opts && opts.roman === false);
+  const out = [];
+  const r = resume || {};
+  const walk = (v, path, field, entryId, key, lineish) => {
+    if (typeof v === 'string') {
+      if (nonLatin(v)) out.push({ path, field, entryId, key, text: v, kind: 'script' });
+      else if (roman && lineish && v.split("\n").some(romanUrdu)) out.push({ path, field, entryId, key, text: v, kind: 'roman' });
+      return;
+    }
+    if (Array.isArray(v)) { v.forEach((x, i) => walk(x, path.concat(i), field, entryId, key, lineish)); return; }
+    if (v && typeof v === 'object' && !(v instanceof Date)) {
+      const id = v._id ? String(v._id) : entryId;
+      Object.keys(v).forEach((k) => { if (!SKIP_KEY.test(k) && k !== '__v') walk(v[k], path.concat(k), field, id, k, LINE_KEY.test(k)); });
+    }
+  };
+  CONTENT.forEach((f) => { if (r[f] != null) walk(r[f], [f], f, null, f, LINE_KEY.test(f)); });
+  return out;
+}
+
+// fix/coach-input: and never a line that isn't English (Urdu / Sindhi / other scripts, Roman Urdu): the last check
+// before the PDF, the preview and the studio print anything (utils/resumeEnglish.js; the score shows it as a fix)
 function withoutDrafts(resume) {
-  let r = resume || {};
+  let r = englishOnly(resume || {});
   for (const f of Object.keys(DRAFT_LINES)) if (Array.isArray(r[f]) && r[f].some((e) => isDraft(f, e))) r = { ...r, [f]: r[f].filter((e) => !isDraft(f, e)) };
   return r;
 }
@@ -613,7 +697,7 @@ const renderResumeHTML = (resume, templateId, customStyles = {}, _isPrinting = f
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=794">
-<title>${esc([str(resume?.personalInfo?.firstName), str(resume?.personalInfo?.lastName)].filter(Boolean).join(' ') || 'Resume')} Resume</title>
+<title>${esc([str(englishOnly(resume || {}).personalInfo?.firstName), str(englishOnly(resume || {}).personalInfo?.lastName)].filter(Boolean).join(' ') || 'Resume')} Resume</title>
 <style>${opts.fontCss || ''}${css(look, library || look !== base.look ? cleanStyles : customStyles || resume?.customStyles || {})}</style>
 </head>
 <body data-template="${id}"><main class="page">${body(resume, look, opts.verified)}</main></body>
@@ -713,4 +797,5 @@ module.exports = {
   PALETTES, FONT_PAIRS, SIZES, DENSITY, MARGINS, HEADING_STYLES, SECTION_KEYS, MODEL_DEFAULT_COLOURS,
   LIBRARY, TEMPLATES, canonicalTemplate, templateOf, getDisplayLocation, formatDate, formatDateRange, customise, renderResumeHTML, renderCoverLetterHTML,
   withoutDrafts,
+  english: { nonLatin, scriptOf, romanUrdu, notEnglish, englishOnly, CONTENT, LINE_KEY }, // fix/coach-input
 };

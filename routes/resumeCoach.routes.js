@@ -34,6 +34,7 @@ const gate = (...names) => (req, res, next) => {
 const handle = (fn) => async (req, res) => {
   try { await fn(req, res); } catch (e) {
     if (e instanceof coach.CoachError || e instanceof chat.ChatError) return fail(res, e.status, e.code, e.message);
+    if (e && e.code === "NOT_ENGLISH") return fail(res, 422, e.code, e.message); // fix/coach-input: the English guard
     console.error("[resume-coach]", e.message);
     return fail(res, 502, "AI_UNAVAILABLE", "the coach couldn't help right now. try again in a moment.");
   }
@@ -188,6 +189,18 @@ const ownResume = async (req) => {
   return doc;
 };
 const SECTIONS = ["experience", "projects", "activities"];
+// fix/coach-input: the builder's "tap to translate" (a field typed in Urdu / Sindhi / Roman Urdu) → { text } in English
+router.post("/translate", auth, gate("resumeV2"), limit, async (req, res) => {
+  const text = typeof (req.body && req.body.text) === "string" ? req.body.text.slice(0, 1500) : "";
+  if (!text.trim()) return fail(res, 400, "NO_TEXT", "nothing to translate");
+  if (!keySet()) return fail(res, 503, "AI_UNAVAILABLE", require("../utils/resumeEnglish").NOT_ENGLISH_MESSAGE);
+  try {
+    res.json({ success: true, data: { text: await require("../services/resumeEnglishGuard").translateOne(text, { userId: String(req.userId) }) } });
+  } catch (e) {
+    console.warn(`[resume-translate] failed=1 type=${(e && e.name) || "Error"}`);
+    return fail(res, 503, "NOT_ENGLISH", require("../utils/resumeEnglish").NOT_ENGLISH_MESSAGE);
+  }
+});
 router.post("/assist/bullets", ...ASSIST, assistRun("bullets", async (req) => {
   const b = req.body || {};
   return assist.bullets({ notes: b.notes, section: SECTIONS.includes(b.section) ? b.section : "experience", title: b.title, role: b.role, exclude: Array.isArray(b.exclude) ? b.exclude : [] });

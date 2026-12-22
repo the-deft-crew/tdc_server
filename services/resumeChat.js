@@ -1532,7 +1532,9 @@ async function sayTurn(userId, resumeId, raw, ctx = {}) {
     if (st.v3 && st.topic === "experience" && st.phase === "entry" && info && info !== "experience" && JOB_WORDS.test(tri.english || original)) info = null;
     if (st.v3 && st.track === "fresher" && st.topic === "experience" && st.phase === "entry" && !st.entryId && !SKIP_RE.test(original) && tri.kind === "answer" && !info && !JOB_WORDS.test(tri.english || original)) info = "projects";
     const offPlan = info && (tri.kind === "offtopic" || (ENTRY[st.topic] && st.phase === "entry") || st.topic === "contact" || st.topic === "target" || (st.topic === "education" && (st.phase !== "study" || !EDU_WORDS.test(tri.english || original))));
-    if (tri.kind === "abusive") repeat("let's keep it friendly so i can help with your resume.");
+    // fix/coach-input: the AI is down and the answer isn't English: nothing is saved, the student is asked to retry
+    if (tri.aiDown && !tri.english && !SKIP_RE.test(original)) repeat(require("../utils/resumeEnglish").NOT_ENGLISH_MESSAGE + ".");
+    else if (tri.kind === "abusive") repeat("let's keep it friendly so i can help with your resume.");
     else if (cls && cls.section === "unclear") askWhich(st, tri.english || original, original, cls, question, out);
     else if (cls && cls.section && cls.confidence === "medium") confirmSort(st, tri.english || original, original, cls, question, out);
     else if (cls && cls.section) { await moveAnswer(st, doc, cls.section, tri.english || original, original, out, sectionOfTopic(st.topic)); await saveParts(st, doc, cls.parts, original, out); }
@@ -1569,7 +1571,10 @@ async function sayTurn(userId, resumeId, raw, ctx = {}) {
 // feat/coach-guide: the AI failed twice (logged, counted): nothing is saved, the answer is kept for "try again"
 async function busyReply(doc, session, st, plain, original, me, userId) {
   const now = new Date();
-  const msg = { from: "tdc", text: "our AI is busy right now. i saved your answer: tap \"try again\" in a minute.", at: now };
+  // fix/coach-input: an answer that isn't English can't be saved without the AI (the resume is always English)
+  const english = require("../utils/resumeEnglish");
+  const notEn = english.nonLatin(original) || english.romanUrdu(original);
+  const msg = { from: "tdc", text: notEn ? `our AI is busy right now. ${english.NOT_ENGLISH_MESSAGE} in a minute (tap "try again": your answer is kept).` : "our AI is busy right now. i saved your answer: tap \"try again\" in a minute.", at: now };
   st.pendingAnswer = original;
   st.chipsNow = ["try again"];
   session.messages = [...list(session.messages), me, msg].slice(-300);
