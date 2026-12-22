@@ -3,8 +3,8 @@
 let openai;
 function getOpenAI() {
   if (!openai) {
-    // 15 s, at most 1 retry (utils/openaiClient.js, owner 22 Dec; OPENAI_TIMEOUT_MS if the long answer needs more)
-    openai = require('../utils/openaiClient').openaiClient({ retries: 1 });
+    // a long JSON answer: 30 s, at most 1 retry (utils/openaiClient.js, OPENAI_TIMEOUT_LONG_MS; owner 22 Dec)
+    openai = require('../utils/openaiClient').openaiClient({ retries: 1, long: true });
   }
   return openai;
 }

@@ -34,8 +34,10 @@ dropped. Logs carry counts only.
 
 - `OPENAI_MODEL_ASSIST`: model for the writing help (default `gpt-4o-mini`).
 - `RATE_LIMIT_RESUME_ASSIST_DAY_MAX`: writing-help calls per student per day (default 30).
-- `OPENAI_TIMEOUT_MS`: timeout of the resume AI clients (resumeAi, resumeCoach / feedback, resumeWriter,
-  resumeIntelligence), default 15000, 1000–120000. One retry at most.
+- `OPENAI_TIMEOUT_MS`: timeout of the resume AI clients (resumeAi, resumeCoach / feedback, resumeWriter), default
+  15000, 1000–120000. One retry at most.
+- `OPENAI_TIMEOUT_LONG_MS`: timeout of the long answers (resumeIntelligence, resumeTailor), default 30000,
+  1000–120000. One retry at most.
 
 When the AI fails, resumeIntelligenceService returns "not available" (no made-up score or verdict); the new app (header
 `X-Resume-Client` with `coach-v4`) never receives AI hiring verdicts or percentiles.

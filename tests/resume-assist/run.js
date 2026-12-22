@@ -180,8 +180,17 @@ const isSkills = (req) => /Suggest 10 skills/.test(req.messages[0].content);
   const fs = require("fs");
   const src = (p) => fs.readFileSync(path.join(SERVER, p), "utf8");
   check("resumeCoach (and resumeFeedback through it): 15 s and no SDK retry (askJson retries once itself)", /openaiClient\(\{ retries: 0 \}\)/.test(src("services/resumeCoach.js")) && /askJson/.test(src("services/resumeFeedback.js")) && !/new OpenAI/.test(src("services/resumeFeedback.js")));
-  check("resumeWriter, resumeIntelligenceService: through openaiClient (15 s, 1 retry)", /openaiClient\(\{ retries: 1 \}\)/.test(src("services/resumeWriter.js")) && /openaiClient\(\{ retries: 1 \}\)/.test(src("services/resumeIntelligenceService.js")));
-  check("no resume service builds its own client any more", !["services/resumeAi.js", "services/resumeCoach.js", "services/resumeWriter.js", "services/resumeIntelligenceService.js", "services/resumeFeedback.js"].some((p) => /new OpenAI\(/.test(src(p))));
+  check("resumeWriter: through openaiClient (15 s, 1 retry)", /openaiClient\(\{ retries: 1 \}\)/.test(src("services/resumeWriter.js")));
+  check("resumeIntelligence and resumeTailor: the long client (30 s, 1 retry)", ["services/resumeIntelligenceService.js", "services/resumeTailorService.js"].every((p) => /openaiClient\(\{ retries: 1, long: true \}\)/.test(src(p))));
+  delete process.env.OPENAI_TIMEOUT_LONG_MS;
+  check("the long timeout: 30 s by default, OPENAI_TIMEOUT_LONG_MS changes it, the short one stays 15 s", oc.longTimeoutMs() === 30000 && oc.timeoutMs() === 15000 && (() => { process.env.OPENAI_TIMEOUT_LONG_MS = "40000"; const v = oc.longTimeoutMs(); delete process.env.OPENAI_TIMEOUT_LONG_MS; return v === 40000; })());
+  {
+    const before = built.length;
+    oc.openaiClient({ retries: 1, long: true });
+    const c = built[before];
+    check("…a long client is built with 30000 ms and maxRetries 1", c && c.timeout === 30000 && c.maxRetries === 1, c);
+  }
+  check("no resume service builds its own client any more", !["services/resumeAi.js", "services/resumeCoach.js", "services/resumeWriter.js", "services/resumeIntelligenceService.js", "services/resumeTailorService.js", "services/resumeFeedback.js"].some((p) => /new OpenAI\(/.test(src(p))));
   check("the assist client: 12 s, no retry", /timeout: TIMEOUT_MS, maxRetries: 0/.test(src("services/resumeAssist.js")) && svc("./services/resumeAssist").TIMEOUT_MS === 12000);
   const coachCalls = calls.length;
   fail = new Error("down");
