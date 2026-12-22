@@ -289,7 +289,7 @@ function askSkills(st, resume, out) {
   if (list(st.skillQ).length) { const h = st.skillQ[0]; if (!h.ask) { const m = matchSkill(h.tok); h.ask = h.skill ? 'where' : m.kind === 'close' ? 'confirm' : m.kind === 'exact' ? 'where' : 'unknown'; if (m.kind === 'close') h.suggest = m.skill.name; if (m.kind === 'exact') h.skill = m.skill.name; } st.phase = 'skill_q'; out.messages.push(headQuestion(h)); out.waiting = true; return true; }
   if (!st.skillSuggested) {
     st.skillSuggested = true;
-    const sug = kitSuggestions(resume);
+    const sug = st.v4 ? [] : kitSuggestions(resume); // coach v4: the app shows the skill chips (10–15, multi-select) instead
     if (sug.length) { st.skillSuggest = sug; st.phase = 'skill_suggest'; out.messages.push(`Your entries also show ${sug.join(', ')}. Add ${sug.length === 1 ? 'it' : 'them'} to your skills? (yes / name the ones you want / skip)`); out.waiting = true; return true; }
   }
   if (sk.length < 6 && (st.skillMore || 0) < 2) {

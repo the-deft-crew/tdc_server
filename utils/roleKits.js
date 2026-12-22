@@ -8,6 +8,9 @@
 //   kit: { key, label, match, joggers: [{ q, section }] (3, asked in discovery), core: [skill names] (what a
 //          recruiter expects; used for fit and skill suggestions), keywords (relevance of an entry), examples (2
 //          bullets, shown as examples only, never written onto a resume), projectHint (the project question) }
+//   more: [skill names] the kit's next skills (tools and soft skills too): skill suggestions offer 10+ (coach fix)
+//   kitFor() of a web role ("web developer", "frontend", "full stack", "wordpress") is the software kit with the web
+//   stack as its core (HTML, CSS, JavaScript, React, Git, Responsive Design …): same key, so fit and joggers stay
 //   GENERIC_JOGGERS: asked after the kit's 3 when the student has fewer than 2 solid entries (max 3)
 //   degreeFamily(degree) → "cs" | "business" | "design" | "other"   (the tech-fit challenge)
 'use strict';
@@ -22,6 +25,7 @@ const KITS = [
       { q: 'Any class report, research paper or essay you are proud of? What was it about?', section: 'projects' },
     ],
     core: ['Content Writing', 'Copywriting', 'SEO', 'WordPress', 'Proofreading', 'Blogging', 'Research Writing', 'Communication'],
+    more: ['Google Docs', 'Grammarly', 'Content Strategy', 'Editing', 'Storytelling', 'Social Media', 'Time Management', 'Attention to Detail'],
     keywords: /\b(wrote|written|writing|write|article|articles|blog|post|posts|newsletter|caption|captions|copy|content|seo|edited|editing|proofread|wordpress|magazine|essay|research|report)\b/i,
     examples: ['Wrote 6 blog posts on study tips for the university society\'s website', 'Edited and proofread the monthly newsletter of the Literary Society'],
     projectHint: 'articles, blog posts or reports you wrote',
@@ -35,6 +39,7 @@ const KITS = [
       { q: 'Have you used Excel, QuickBooks or Tally for a budget, a ledger or a report? What was it for?', section: 'projects' },
     ],
     core: ['Accounting', 'Bookkeeping', 'Financial Reporting', 'Microsoft Excel', 'QuickBooks', 'Tally', 'Taxation', 'Attention to Detail'],
+    more: ['Accounts Payable', 'Accounts Receivable', 'Bank Reconciliation', 'Budgeting', 'Financial Analysis', 'SAP', 'Google Sheets', 'Time Management'],
     keywords: /\b(accounts?|accounting|ledger|journal|bookkeeping|invoice|invoices|audit|tax|budget|finance|financial|statements?|balance sheet|ratio|valuation|reconcil\w*|excel|quickbooks|tally|cash|expenses?)\b/i,
     examples: ['Recorded daily sales and expenses in Excel for the family shop and reconciled them each week', 'Prepared a ratio analysis of a listed cement company\'s financial statements for a class assignment'],
     projectHint: 'financial statements, a ratio analysis, a budget or ledger you kept',
@@ -48,6 +53,7 @@ const KITS = [
       { q: 'Have you kept records or sheets for anyone: a shop, an office, a society? What did you track?', section: 'experience' },
     ],
     core: ['Microsoft Excel', 'SQL', 'Power BI', 'Tableau', 'Python', 'Data Cleaning', 'Data Visualization', 'Statistics'],
+    more: ['Google Sheets', 'Data Analysis', 'Pivot Tables', 'Dashboards', 'R', 'Microsoft PowerPoint', 'Critical Thinking', 'Problem Solving', 'Report Writing'],
     keywords: /\b(data|dataset|survey|excel|sheet|sheets|sql|python|power bi|tableau|dashboard|chart|charts|analysis|analysed|analyzed|statistics|records?|cleaned|report|trend|insights?)\b/i,
     examples: ['Cleaned 300 survey responses in Excel and charted the main findings for a marketing class', 'Built a Power BI dashboard of the society\'s event attendance by semester'],
     projectHint: 'a survey you analysed, a dashboard, a data report',
@@ -61,6 +67,7 @@ const KITS = [
       { q: 'Have you answered messages or emails for a page, a society or a small business? What did people ask?', section: 'activities' },
     ],
     core: ['Customer Service', 'Complaint Handling', 'Ticket Handling', 'Live Chat Support', 'Zendesk', 'CRM Management', 'Communication', 'Active Listening'],
+    more: ['Freshdesk', 'Microsoft Excel', 'Email Support', 'Problem Solving', 'Patience', 'Teamwork', 'Time Management', 'Empathy'],
     keywords: /\b(customers?|clients?|members?|queries|questions|complaints?|requests?|tickets?|calls?|phone|chat|messages|emails?|help ?desk|support|resolved|answered|orders?)\b/i,
     examples: ['Answered customer questions and took phone orders at the family pharmacy after classes', 'Replied to members\' messages on the society\'s Instagram page during admissions week'],
     projectHint: 'helping customers, handling questions or complaints',
@@ -74,6 +81,7 @@ const KITS = [
       { q: 'Have you made learning material: notes, worksheets, slides or a quiz? Who used it?', section: 'projects' },
     ],
     core: ['Tutoring', 'Lesson Planning', 'Classroom Management', 'Curriculum Development', 'Google Classroom', 'Presentation Skills', 'Communication', 'Patience'],
+    more: ['Microsoft PowerPoint', 'Zoom', 'Canva', 'Student Assessment', 'Public Speaking', 'Mentoring', 'Time Management', 'Organisation'],
     keywords: /\b(taught|teach|teaching|tutor|tutored|tutoring|tuition|students?|class|lesson|lessons|worksheets?|quiz|subject|o level|a level|matric|workshop|session|explained|notes)\b/i,
     examples: ['Tutored 3 O level students in maths and prepared weekly practice tests', 'Ran a 2-session Excel workshop for first-year students in the Business Society'],
     projectHint: 'tuition you gave, a workshop you ran, learning material you made',
@@ -87,6 +95,7 @@ const KITS = [
       { q: 'Any class campaign, brand analysis or marketing plan? Which brand or product was it about?', section: 'projects' },
     ],
     core: ['Social Media Management', 'Content Creation', 'Canva', 'Copywriting', 'Meta Business Suite', 'Market Research', 'Google Analytics', 'Communication'],
+    more: ['Instagram Marketing', 'Facebook Ads', 'Content Calendar', 'SEO', 'Adobe Photoshop', 'CapCut', 'Creativity', 'Teamwork'],
     keywords: /\b(social media|instagram|facebook|tiktok|youtube|linkedin|post|posts|reel|reels|content|campaign|brand|marketing|audience|followers|engagement|canva|caption|page|ads?|influencer|promotion|poster|design)\b/i,
     examples: ['Planned and posted 3 weekly Instagram posts for the Business Society during orientation week', 'Designed event posters in Canva and wrote the captions for the society\'s Facebook page'],
     projectHint: 'a class campaign, a brand analysis, posts you made for a page',
@@ -100,6 +109,7 @@ const KITS = [
       { q: 'Did you work with data or numbers for a project: Excel sheets, a survey, a budget? What was it for?', section: 'projects' },
     ],
     core: ['Microsoft Excel', 'Market Research', 'Business Planning', 'Competitor Analysis', 'Data Analysis', 'Report Writing', 'Microsoft PowerPoint', 'Communication'],
+    more: ['Microsoft Word', 'Google Sheets', 'Project Management', 'Financial Analysis', 'Problem Solving', 'Teamwork', 'Time Management', 'Negotiation'],
     keywords: /\b(business|budget|excel|analysis|case study|market|sales|revenue|cost|plan|survey|data|report|stock|inventory|operations|strategy|competitor|process)\b/i,
     examples: ['Built an Excel budget for the society\'s welcome event and tracked spending against it', 'Analysed a local bakery\'s pricing for a class case study and presented 3 recommendations'],
     projectHint: 'a case study, a business plan, an Excel analysis',
@@ -113,6 +123,7 @@ const KITS = [
       { q: 'Have you fixed or built anything for someone else: a society site, a freelance task, a script? What was it?', section: 'experience' },
     ],
     core: ['JavaScript', 'Python', 'Git', 'SQL', 'REST APIs', 'React', 'Problem Solving', 'Teamwork'],
+    more: ['Java', 'C++', 'Data Structures', 'Node.js', 'HTML', 'CSS', 'Linux', 'Debugging'],
     keywords: /\b(app|website|web|api|code|coded|program|software|database|react|node|python|java|javascript|flutter|backend|frontend|git|deploy|bug|feature|algorithm)\b/i,
     examples: ['Built the login and sign-up screens of a campus ride-sharing app in React Native', 'Wrote a Python script that cleans the class attendance sheet and flags missing entries'],
     projectHint: 'an app or website you built, your semester project',
@@ -126,6 +137,7 @@ const KITS = [
       { q: 'Any class project where you did the visuals, the slides or the video? What was it?', section: 'projects' },
     ],
     core: ['Figma', 'Adobe Photoshop', 'Adobe Illustrator', 'Canva', 'Graphic Design', 'UI Design', 'Prototyping', 'Creativity'],
+    more: ['Adobe InDesign', 'Adobe XD', 'Typography', 'Branding', 'Wireframing', 'User Research', 'Attention to Detail', 'Teamwork'],
     keywords: /\b(design|designed|logo|poster|figma|photoshop|illustrator|canva|ui|ux|screen|prototype|wireframe|brand|visual|video|edit|illustration|typography|layout)\b/i,
     examples: ['Designed the logo and event posters for the university\'s sports gala in Illustrator', 'Made clickable Figma screens for a food ordering app and tested them with 5 classmates'],
     projectHint: 'logos, posters, app screens or videos you made',
@@ -139,6 +151,7 @@ const KITS = [
       { q: 'Have you organised a team or an event: schedules, duties, volunteers? What did you handle?', section: 'activities' },
     ],
     core: ['Recruitment', 'Communication', 'Microsoft Excel', 'Onboarding', 'Report Writing', 'Interpersonal Skills', 'Organisation', 'Event Management'],
+    more: ['Microsoft Word', 'Interviewing', 'Employee Relations', 'HR Policies', 'LinkedIn', 'Time Management', 'Confidentiality', 'Teamwork'],
     keywords: /\b(hr|recruit|recruitment|interview|induction|onboard|hiring|volunteers?|members?|training|survey|policy|team|schedule|attendance|employees?|people)\b/i,
     examples: ['Shortlisted applicants and scheduled interviews for the Business Society\'s induction', 'Ran a survey of 40 students on internship stress for an organisational behaviour project'],
     projectHint: 'an HR survey, a policy study, an interview project',
@@ -152,6 +165,7 @@ const KITS = [
       { q: 'Any pitch, sales plan or market visit for a class? What was it for?', section: 'projects' },
     ],
     core: ['Communication', 'Negotiation', 'Customer Service', 'Lead Generation', 'Microsoft Excel', 'CRM Management', 'Presentation Skills', 'Market Research'],
+    more: ['Cold Calling', 'Microsoft PowerPoint', 'Persuasion', 'Relationship Building', 'Sales Reporting', 'Teamwork', 'Time Management', 'Problem Solving'],
     keywords: /\b(sales|sold|sell|selling|customers?|clients?|orders?|stall|pitch|leads?|deal|targets?|retail|shop|fundraiser|tickets?|crm|market visit)\b/i,
     examples: ['Sold tickets for the society\'s charity dinner at a campus stall over 3 days', 'Took phone orders and answered customer questions at the family pharmacy after classes'],
     projectHint: 'a pitch, a sales plan, a market visit',
@@ -166,10 +180,17 @@ const GENERIC_JOGGERS = [
   { q: 'Any freelance or paid task: Fiverr, tuition, a design or writing job for someone? What was it?', section: 'experience' },
 ];
 
+const WEB = {
+  match: /\b(web|website|frontend|front-end|front end|full ?stack|wordpress|shopify|ui developer|mern|mean)\b/i,
+  core: ['HTML', 'CSS', 'JavaScript', 'React', 'Git', 'Responsive Design', 'REST APIs', 'Node.js'],
+  more: ['TypeScript', 'Tailwind CSS', 'Bootstrap', 'WordPress', 'Figma', 'GitHub', 'Debugging', 'Teamwork'],
+};
 function kitFor(targetRole) {
   const t = String(targetRole || '');
   if (!t.trim()) return null;
-  return KITS.find((k) => k.match.test(t)) || null;
+  const k = KITS.find((x) => x.match.test(t)) || null;
+  if (k && k.key === 'swe' && WEB.match.test(t)) return Object.assign({}, k, { label: 'web development', core: WEB.core, more: WEB.more });
+  return k;
 }
 
 function degreeFamily(degree) {
@@ -180,4 +201,4 @@ function degreeFamily(degree) {
   return 'other';
 }
 
-module.exports = { KITS, GENERIC_JOGGERS, kitFor, degreeFamily };
+module.exports = { KITS, GENERIC_JOGGERS, kitFor, degreeFamily, WEB };

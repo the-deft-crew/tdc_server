@@ -25,6 +25,9 @@ const v3 = () => require("./resumeChatV3");
 // answers, drafts, inline tips, the real before / after counts, the admin counts and the "AI is busy" path
 const guide = () => require("./coachGuide");
 const events = () => require("./coachEvents");
+// coach fix: every answer is sorted into its section before anything is saved (the question is only a hint)
+const sorter = () => require("./resumeClassify");
+const sectionCheck = require("../utils/sectionCheck");
 
 class ChatError extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } }
 const str = (v, max = 600) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, max);
@@ -70,11 +73,12 @@ const fold = (t) => latinDigits(t).toLowerCase().replace(/[^\p{L}\p{N}@.+#-]+/gu
 async function triage(text, question) {
   const looksEnglish = !URDU_SCRIPT.test(text) && !ROMAN_URDU.test(text);
   try {
-    const out = await askJson("You read one chat answer a student gave to a resume question. Say what kind it is: \"answer\" (it answers or partly answers), \"question\" (they ask for help or an example), \"offtopic\" (unrelated to the question or to their resume), \"abusive\". Give the language (\"en\", \"ur\" for Urdu script, \"roman_ur\" for Urdu in Latin letters, or \"mixed\"). Translate it faithfully into plain English: keep every name, number and detail exactly, add nothing.",
-      { question, answer: text, format: { kind: "answer", language: "en", english: "..." } }, 400, { route: "triage" });
+    const out = await askJson("You read one chat answer a student gave to a resume question. Say what kind it is: \"answer\" (it answers or partly answers), \"question\" (they ask for help or an example), \"offtopic\" (unrelated to the question or to their resume), \"abusive\". Give the language (\"en\", \"ur\" for Urdu script, \"roman_ur\" for Urdu in Latin letters, or \"mixed\"). Translate it faithfully into plain English: keep every name, number and detail exactly, add nothing. Then say which resume section the answer belongs to, judged by what it describes, NOT by the question (a project described at a certificate question is a project): one of education, experience, internship, project, certificate, activity, volunteering, award, skill, language, summary, not_resume, unclear. A certificate is a course or certificate they completed; something they built or made is a project; paid or unpaid work for someone is experience or internship. If the answer has several pieces for different sections, give one item per piece with its English words.",
+      { question, answer: text, format: { kind: "answer", language: "en", english: "...", sections: [{ section: "project", text: "..." }] } }, 500, { route: "triage" });
     const kind = ["answer", "question", "offtopic", "abusive"].includes(out.kind) ? out.kind : "answer";
     const english = str(out.english, MAX_ANSWER) || (looksEnglish ? text : "");
-    return { kind, language: str(out.language, 12) || (looksEnglish ? "en" : "mixed"), english };
+    const sections = list(out.sections).filter((p) => p && typeof p === "object" && typeof (p.section || p.kind) === "string").slice(0, 4);
+    return { kind, language: str(out.language, 12) || (looksEnglish ? "en" : "mixed"), english, sections };
   } catch (e) {
     return { kind: "answer", language: looksEnglish ? "en" : "mixed", english: looksEnglish ? text : "", aiDown: true };
   }
@@ -180,6 +184,7 @@ const SUMMARY_RE = /^\s*(?:please\s+)?write\s+(?:my\s+)?summary(?:\s+for\s+me)?\
 const ENTRY = {
   projects: { field: "projects", lines: "description", noun: "project", ask: "tell me about a project: a class assignment, presentation, final-year or personal project counts. What was the topic, and what did you make or investigate?", again: "what was the project called, or what did it do? (e.g. \"a weather app for my class\")" },
   experience: { field: "workExperience", lines: "achievements", noun: "role", ask: "where have you worked, interned, tutored or freelanced, and what was your role? (or say no)", again: "where was it, and what was your role? (e.g. \"intern at Daraz\" or \"tutor for O level maths\")" },
+  volunteering: { field: "volunteering", lines: "bullets", noun: "volunteer role", ask: "any volunteering: a drive, an NGO, a campus event? what did you do there? (or say no)", again: "where did you volunteer, and what did you do? (e.g. \"food drive volunteer, Rizq\")" },
   activities: { field: "activities", lines: "bullets", noun: "activity", ask: "any society, club, team or volunteer role? helping organise a campus event or supporting a community group counts. What did you help with? (or say no).", again: "which society, club or team, and what was your role? (e.g. \"events lead, IEEE\")" },
 };
 const SOFT_SKILL = /^(?:team\s*work|team collaboration|communication|leadership|time management|problem.solving|adaptability|public speaking|presentation skills?)$/i;
@@ -328,6 +333,13 @@ function advance(st, resume, out) {
       if (fr === "advance") continue;
       st.topic = "done"; st.phase = null; out.done = true; out.messages.push("the rest is best done in the builder: open it to finish."); return;
     }
+    if (!st.topic && st.returnTo) {
+      const b = st.returnTo;
+      delete st.returnTo;
+      Object.assign(st, { topic: b.topic, phase: null, entryId: null, field: null, facts: {}, originals: [], tries: 0, asked: b.asked || 0, focus: !!b.focus, fromDiscovery: !!b.fromDiscovery, fromDetour: !!b.fromDetour });
+      if (b.activeGap) st.activeGap = b.activeGap;
+      if (b.collectSummaryFacts) st.collectSummaryFacts = true;
+    }
     if (!st.topic) {
       // feat/coach-v3-ux: the question budget (fresher ~8, experienced ~10): then the student chooses
       if (st.v3 && !st.extended && st.i < st.plan.length && (((st.qn || 0) >= ux().budgetOf(st) && st.plan[st.i] !== "summary" && st.plan[st.i] !== "skills") || (st.plan.indexOf("summary") >= 0 && st.i > st.plan.indexOf("summary")))) { st.resumeTo = { budget: true }; st.topic = "finish"; st.phase = "confirm"; out.messages.push("that's the key stuff done. want to finish now, or keep improving? you can come back anytime."); out.waiting = true; return; }
@@ -363,6 +375,7 @@ function advance(st, resume, out) {
     }
     if (ENTRY[t]) {
       if (!st.phase) {
+        if (st.v3 && !st.focus && list(st.covered).includes(t)) { nextTopic(st); continue; } // coach fix: never asked twice
         // experience on the experienced track, projects always: the minimum decides whether to ask "another?"
         const have = list(resume[ENTRY[t].field]).length;
         if (have && !st.entryId && st.asked === 0 && minimumMet(resume, t, st)) { st.phase = "more"; out.messages.push(`you have ${have} ${have === 1 ? ENTRY[t].noun : `${ENTRY[t].noun === "activity" ? "activities" : `${ENTRY[t].noun}s`}`} already. another one? (or say no)`); return; }
@@ -632,8 +645,17 @@ async function handleAnswer(st, doc, text, original, out) {
     } else {
       const f = await pull(["names", "issuers"], t === "awards" ? "list the award, competition or scholarship names, and who gave each." : "list the certificate or course names, and the platform or organisation for each.", text, original, ["issuers"]);
       if (!f.names) return askAgain(st, out, t === "awards" ? "what was it called? (e.g. \"Dean's list, Fall 2024\")" : "what's the course called, and where from? (e.g. \"Google Data Analytics, Coursera\")");
-      f.names.forEach((n, i) => doc[t].push(t === "awards" ? { title: n, issuer: list(f.issuers)[i] || "" } : { name: n, organization: list(f.issuers)[i] || "" }));
-      out.cards.push({ section: t, field: t, entryId: null, title: t, lines: f.names });
+      // coach fix: a certificate needs a course-like name or an issuer, an award an award-like title; something built
+      // or a job is never saved here (the student can still say "it's a certificate" and it is saved as they say)
+      const forced = !!st.sortForce;
+      delete st.sortForce;
+      const ok = f.names.map((n, i) => ({ n, iss: list(f.issuers)[i] || "" }))
+        .filter((x) => forced || ((t === "awards" ? sectionCheck.awardLike(x.n, x.iss) : sectionCheck.certLike(x.n, x.iss)) && !sectionCheck.projectLike(x.n) && !sectionCheck.jobLike(x.n)));
+      if (!ok.length) return askAgain(st, out, t === "awards" ? "what was the award called, and who gave it? (e.g. \"Dean's list, Fall 2024\")" : "what's the course or certificate called, and where from? (e.g. \"Google Data Analytics, Coursera\")");
+      for (const x of ok) {
+        doc[t].push(t === "awards" ? { title: x.n, issuer: x.iss } : { name: x.n, organization: x.iss });
+        out.cards.push(cardOf(t, doc[t][doc[t].length - 1]));
+      }
     }
     nextTopic(st); return;
   }
@@ -655,8 +677,17 @@ const notApplicable = (resume) => list(resume && resume.settings && resume.setti
 // the plan comes back to the question it left (asked again later only if still missing)
 async function detour(st, doc, section, english, original, out) {
   const back = { topic: st.topic, phase: st.phase };
+  // coach fix: the question that was asked comes back once this answer is saved where it belongs (an answer to an
+  // entry question, e.g. "one more project, job or society role?", counts as its answer instead)
+  const answersBack = !!(ENTRY[back.topic] && (back.phase === "entry" || back.phase === "more"));
+  const comeBack = st.v3 && back.topic && back.topic !== section && !answersBack && !["contact", "target", "gaps", "alt", "finish", "done"].includes(back.topic);
+  if (comeBack) {
+    st.returnTo = { topic: back.topic, focus: !!st.focus, fromDiscovery: !!st.fromDiscovery, fromDetour: !!st.fromDetour, activeGap: st.activeGap, collectSummaryFacts: !!st.collectSummaryFacts, asked: st.asked || 0 };
+    st.focus = false; st.fromDiscovery = false;
+  }
+  if (st.v3 && ENTRY[section]) st.covered = [...new Set([...list(st.covered), section])];
   for (const k of ["jogger", "challenge", "skillQ", "summaryAfterTarget", "collectSummaryFacts"]) delete st[k];
-  Object.assign(st, { topic: section, phase: section === "certifications" || section === "awards" ? "ask" : "entry", entryId: null, field: null, facts: {}, originals: [], tries: 0, asked: 0, askedTools: false, askedResult: false, challenged: [], fromDetour: !!back.topic && back.topic !== section && !(ENTRY[back.topic] && back.phase === "entry") });
+  Object.assign(st, { topic: section, phase: section === "certifications" || section === "awards" || section === "languages" ? "ask" : section === "education" ? "study" : "entry", entryId: null, field: null, facts: {}, originals: [], tries: 0, asked: 0, askedTools: false, askedResult: false, challenged: [], fromDetour: !!back.topic && back.topic !== section && !(ENTRY[back.topic] && back.phase === "entry") });
   st.originals.push(original); // the student's own words: the fact guard checks numbers and names against them
   if (section === "projects") {
     const f = await pull(["name", "did", "tools"], "pull out what the project was (a short name or description, e.g. \"website\"), what the student personally did in it, and any tools or technologies named.", english, original);
@@ -682,6 +713,104 @@ async function detour(st, doc, section, english, original, out) {
   else await handleAnswer(st, doc, english, original, out);
   if (out.messages.length > before) out.messages[before] = `nice, i've noted that. ${out.messages[before]}`;
   else out.messages.push("nice, i've added that.");
+}
+
+// ---------- coach fix: the answer goes to the section it belongs to ----------
+// where an answer is sorted: the questions that ask for a new entry (not the follow-ups about one, e.g. its dates)
+const SORT_PHASES = { education: ["study", "degree", "school", "extra"], projects: ["entry", "more"], experience: ["entry", "more"], activities: ["entry", "more"], volunteering: ["entry", "more"], certifications: ["ask"], awards: ["ask"], languages: ["ask"], skills: [null, "list", "more"], summary: ["summary_facts"] };
+const sortable = (st) => !!st.v3 && (SORT_PHASES[st.topic] || []).includes(st.phase || null);
+const sectionOfTopic = (topic) => sorter().TOPIC_SECTION[topic] || null;
+// saved where it belongs (the follow-ups of that section, then back to the question): one line says where
+async function moveAnswer(st, doc, section, english, original, out, from) {
+  const c0 = out.cards.length;
+  const m0 = out.messages.length;
+  await detour(st, doc, section, english, original, out);
+  const S = sorter();
+  const card = out.cards.slice(c0).find((c) => c && c.entryId);
+  if (card && from && from !== section) {
+    card.moved = { from, to: section };
+    card.note = `saved in ${S.SECTION_NAME[section] || section}${S.SECTION_NAME[from] ? `, not ${S.SECTION_NAME[from]}` : ""}`;
+    if (out.messages[m0]) out.messages[m0] = out.messages[m0].replace(/^nice, i've noted that\. /, "");
+    out.messages.splice(m0, 0, `that sounds like ${S.LABEL[section] || section}, so i saved it in ${S.SECTION_NAME[section] || section}.`);
+  }
+}
+// the other pieces of a mixed answer: each saved straight to its own section (an entry without a line on what was
+// done stays a draft, off the PDF until it has one)
+const capFirst = (x) => (x ? x.charAt(0).toUpperCase() + x.slice(1) : x);
+async function quickSave(st, doc, section, english, original, out) {
+  let field = null;
+  let entry = null;
+  if (section === "projects") {
+    const f = await pull(["name", "did", "tools"], "pull out what the project was (a short name), what the student personally did in it, and any tools named.", english, original);
+    if (!f.name) return;
+    field = "projects"; entry = { name: capFirst(f.name), description: list(f.did).map(capFirst).join("\n"), technologies: list(f.tools), ...(st.v3 && !list(f.did).length ? { draft: true } : {}) };
+  } else if (section === "experience" || section === "activities" || section === "volunteering") {
+    const f = await pull(["organisation", "role", "did"], section === "experience" ? "pull out where the student worked / interned / tutored / freelanced, their role, and what they did." : "pull out the society / club / team / organisation name, the student's role in it, and what they did.", english, original, ["organisation"]);
+    if (!f.organisation && !f.role) return;
+    const did = list(f.did).map(capFirst);
+    field = ENTRY[section].field;
+    entry = section === "experience" ? { company: f.organisation || "", position: f.role || "", achievements: did, ...datesIn(english, original) } : { organisation: f.organisation || "", role: f.role || "", bullets: did, ...datesIn(english, original) };
+    if (st.v3 && !did.length) entry.draft = true;
+  } else if (section === "certifications" || section === "awards") {
+    const f = await pull(["names", "issuers"], section === "awards" ? "list the award, competition or scholarship names, and who gave each." : "list the certificate or course names, and the platform or organisation for each.", english, original, ["issuers"]);
+    const ok = list(f.names).map((n, i) => ({ n, iss: list(f.issuers)[i] || "" })).filter((x) => (section === "awards" ? sectionCheck.awardLike(x.n, x.iss) : sectionCheck.certLike(x.n, x.iss)) && !sectionCheck.projectLike(x.n));
+    for (const x of ok) { doc[section].push(section === "awards" ? { title: x.n, issuer: x.iss } : { name: x.n, organization: x.iss }); out.cards.push({ ...cardOf(section, doc[section][doc[section].length - 1]), note: `also saved in ${sorter().SECTION_NAME[section]}` }); }
+    return;
+  } else if (section === "education") {
+    const f = await pull(["programme", "university"], "pull out the programme (degree / subject) and the university or college.", english, original, ["university"]);
+    if (!f.programme && !f.university) return;
+    field = "education"; entry = { institution: f.university || "", degree: f.programme || "", ...datesIn(english, original) };
+  } else if (section === "languages") {
+    const f = await pull(["languages"], "list each language with how well they speak it, as \"Name (level)\".", english, original);
+    for (const x of list(f.languages)) { const m = x.match(/^([^()]+?)\s*(?:\(([^)]+)\))?$/); if (m) doc.languages.push({ name: str(m[1], 40), proficiency: str(m[2] || "", 30) }); }
+    if (list(f.languages).length) out.cards.push({ ...cardOf("languages", doc.languages[doc.languages.length - 1]), note: "also saved in languages" });
+    return;
+  } else if (section === "skills") {
+    const f = await pull(["technical", "tools", "soft"], "sort skills the student actually names into technical skills, tools or software, and soft skills.", english, original);
+    const have = new Set(list(doc.skills).map((x) => str(x.name).toLowerCase()));
+    const add = [["technical", f.technical], ["tools", f.tools], ["soft", f.soft]].flatMap(([group, xs]) => list(xs).map((name) => ({ name: capFirst(name), group, level: "" }))).filter((x) => !have.has(x.name.toLowerCase()));
+    add.forEach((x) => doc.skills.push(x));
+    if (add.length) out.cards.push({ section: "skills", field: "skills", entryId: null, title: `${doc.skills.length} skills`, lines: [add.map((x) => x.name).join(", ")], note: "also saved in skills" });
+    return;
+  }
+  if (!field || !entry) return;
+  doc[field].push(entry);
+  if (st.v3 && ENTRY[section]) st.covered = [...new Set([...list(st.covered), section])];
+  out.cards.push({ ...cardOf(field, doc[field][doc[field].length - 1]), note: `also saved in ${sorter().SECTION_NAME[section] || section}` });
+}
+async function saveParts(st, doc, parts, original, out) {
+  for (const p of list(parts).slice(0, 3)) if (p && p.section && p.text) await quickSave(st, doc, p.section, p.text, original, out);
+}
+// medium: "here's what i'll add" (save / edit / move to another section); the student's choice comes back as text
+function confirmSort(st, english, original, cls, question, out) {
+  const S = sorter();
+  st.sortPending = { english, original, question, section: cls.section, confirm: true, parts: cls.parts };
+  out.cards.push({ section: cls.section, field: null, entryId: null, confirm: true, text: str(original, 600), title: "here's what i'll add", lines: [`${S.SECTION_NAME[cls.section] || cls.section}: ${str(english, 160)}`], choices: S.ENTRY_SECTIONS.filter((x) => x !== cls.section) });
+  st.chipsNow = ["save", `not ${S.SECTION_NAME[cls.section] || cls.section}`];
+  out.messages.push(`this sounds like ${S.LABEL[cls.section] || cls.section}. save it in ${S.SECTION_NAME[cls.section] || cls.section}?`);
+  out.waiting = true;
+}
+// unclear: one short question with buttons
+function askWhich(st, english, original, cls, question, out) {
+  const S = sorter();
+  const choices = (cls.candidates.length ? cls.candidates : ["projects", "experience", "certifications"]).slice(0, 3);
+  st.sortPending = { english, original, question, parts: cls.parts };
+  st.chipsNow = [...choices.map((x) => S.LABEL[x]), "something else"];
+  const labels = choices.map((x) => S.LABEL[x]);
+  out.messages.push(`quick check, so it goes in the right place: is this ${labels.length > 1 ? `${labels.slice(0, -1).join(", ")} or ${labels[labels.length - 1]}` : labels[0]}?`);
+  out.waiting = true;
+}
+// the student's reply to either: a section, "save", "something else" ("other"), or null (a new answer)
+function sortChoice(sp, original) {
+  const t = str(original).toLowerCase();
+  if (sp.confirm && (YES_RE.test(t) || /^(?:save|save it|add it|yes save|ok save|theek hai|sahi hai)\b/.test(t))) return sp.section;
+  if (/^(?:something else|none|neither|none of these|other|kuch aur)\b/.test(t)) return "other";
+  if (sp.confirm && /^(?:not|no,? not|nahi)\b/.test(t)) return "move";
+  const m = t.match(/^(?:move (?:it )?to|put (?:it )?in|save (?:it )?in|it'?s|it is|this is)\s+(.+)$/);
+  const pick = sorter().sectionOfChoice(m ? m[1] : t);
+  if (pick && (m || t.split(/\s+/).length <= 5)) return pick;
+  if (sp.confirm && /^not\b/.test(t)) return "move";
+  return null;
 }
 
 // fix/coach-v3-flow: the end of the chat is the student's choice: a confirm first ("you can come back anytime")
@@ -1016,7 +1145,7 @@ async function finish(doc, session, st, out) {
     if (tip) { st.tipsShown = [...list(st.tipsShown), `${tip.key}:${tip.entryId || ""}`].slice(-40); tipMsg = { from: "tdc", text: `tip: ${str(tip.text, 160)}${tip.why ? ` (${str(tip.why, 160)})` : ""}`, tip: { key: tip.key, entryId: tip.entryId || null, text: str(tip.text, 160), why: str(tip.why || "", 200) }, at: now }; }
   }
   const guideMsgs = list(out.guideMsgs).map((m) => ({ from: "tdc", at: now, ...m }));
-  const fresh = [...out.cards.filter(Boolean).map((c) => ({ from: "tdc", text: c.section === "known" ? c.title : `added to ${c.section} ✓`, card: c, at: now })), ...(tipMsg ? [tipMsg] : []), ...guideMsgs, ...out.messages.map((t) => ({ from: "tdc", text: t, at: now }))];
+  const fresh = [...out.cards.filter(Boolean).map((c) => ({ from: "tdc", text: c.section === "known" || c.confirm ? c.title : `added to ${c.section} ✓`, card: c, at: now })), ...(tipMsg ? [tipMsg] : []), ...guideMsgs, ...out.messages.map((t) => ({ from: "tdc", text: t, at: now }))];
   session.messages = [...list(session.messages), ...fresh].slice(-300);
   session.state = { ...st, pending: out.suggestions || null };
   session.done = st.topic === "done";
@@ -1049,12 +1178,27 @@ function uxOf(st, plain, quality, session, gaps) {
     const check = V4.recruiterCheck(plain, { page }, report);
     out.v4 = { score: report.score, label: report.label, labelKey: report.labelKey, parts: report.parts, top: report.top, caps: report.caps, page: report.page, check };
     out.progress = { ...out.progress, score: report.score, label: report.label, labelKey: report.labelKey };
+    out.tips = v4Tips(report);
     if (out.finish) {
       const before = typeof st.scoreStartV4 === "number" ? st.scoreStartV4 : report.score;
       out.finish = { ...out.finish, before, after: report.score, beforeLabel: V4.labelOf(before).text, afterLabel: report.label, check };
     }
   }
   return out;
+}
+// coach fix: the v4 chat's tips are the V4 score's own fixes (the builder's wording, worth the most points first), each
+// with the chat question that fixes it (key) or, when no chat question fits (the page, contact links), the builder step.
+// An entry saved in the wrong section comes first, with the move it needs.
+const STEP_TOPIC = { projects: "projects", experience: "experience", activities: "activities", summary: "summary", skills: "skills", education: "education", role: "target", certifications: "extras" };
+function v4Tips(report) {
+  const contactKey = (t) => (/linkedin|portfolio/i.test(t) ? "linkedin" : /phone/i.test(t) ? "phone" : /email/i.test(t) ? "email" : /city/i.test(t) ? "city" : /name/i.test(t) ? "name" : null);
+  const tips = list(report.misplaced).map((m) => ({ key: null, entryId: m.entryId, text: `move "${str(m.title, 40)}" to ${m.to === "workExperience" ? "experience" : "projects"}`, why: `it reads like ${m.to === "workExperience" ? "a job" : "a project"}, so it doesn't count where it is now.`, required: true, stepKey: m.field, move: { field: m.field, entryId: m.entryId, to: m.to === "workExperience" ? "experience" : "projects" } }));
+  const parts = list(report.parts).filter((p) => p.next).sort((x, y) => (y.points - y.got) - (x.points - x.got));
+  for (const p of parts) {
+    const key = p.next.stepKey === "personal" ? contactKey(p.next.text) : STEP_TOPIC[p.next.stepKey] || null;
+    tips.push({ key, entryId: null, text: str(p.next.text, 160), why: str(p.why, 160), required: !p.ok && p.got < p.points * 0.5, stepKey: p.next.stepKey, gain: Math.round(p.points - p.got) });
+  }
+  return tips;
 }
 // the page as the app measured it, while it still matches the resume (models/Resume.js strengthNow); else the estimate
 function pageOfDoc(plain) {
@@ -1072,6 +1216,7 @@ function withCtx(st, ctx) {
   const was = !!st.v3;
   st.v3 = !!(ctx && ctx.v3);
   st.v4 = !!(ctx && ctx.v3 && ctx.v4); // coach v4: the V4 score in the chat (only on top of the v3 chat)
+  st.sortUi = !!(ctx && ctx.v3 && ctx.sort); // coach fix: the app shows "here's what i'll add" and the move buttons
   // round 2: the student moved between the new app (v3) and an older one (v2) mid-chat. The other mode's open question
   // (discovery, a challenge, a skills question, a rewrite waiting to be kept) is dropped; the next question comes from
   // this mode's plan. The conversation so far stays.
@@ -1193,7 +1338,26 @@ async function sayTurn(userId, resumeId, raw, ctx = {}) {
   session.messages = [...list(session.messages), me];
   // fix/coach-v3-flow: never the same question again as it was: rephrased, with an example and "skip"
   const repeat = (prefix) => { out.messages.push(`${prefix}${question ? ` ${st.v3 ? rephrase(st, question) : question}` : ""}`.trim()); out.waiting = true; };
+  // coach fix: the answer to "save it in projects?" / "is this a project or a course?"
+  const sp = st.v3 ? st.sortPending : null;
+  delete st.sortPending;
+  const pick = sp && original ? sortChoice(sp, original) : null;
   if (!original) repeat("type or say your answer, or say skip.");
+  else if (pick === "other") { out.messages.push(sp.question ? `ok, tell me a bit more, then. ${sp.question}` : "ok, tell me a bit more about it."); out.waiting = true; }
+  else if (pick === "move") {
+    const S = sorter();
+    st.sortPending = { ...sp, confirm: false };
+    const choices = S.ENTRY_SECTIONS.filter((x) => x !== sp.section).slice(0, 5);
+    st.chipsNow = choices.map((x) => S.LABEL[x]);
+    out.messages.push("which section should it go in?");
+    out.waiting = true;
+  }
+  else if (pick) {
+    const asked = sectionOfTopic(st.topic);
+    if (pick === asked) { st.sortForce = true; await handleAnswer(st, doc, sp.english, sp.original, out); delete st.sortForce; }
+    else await moveAnswer(st, doc, pick, sp.english, sp.original, out, asked);
+    await saveParts(st, doc, sp.parts, sp.original, out);
+  }
   else if (original.length > MAX_ANSWER) repeat("that's a lot at once. tell me in a few lines and i'll take it from there.");
   else if (ABUSE_RE.test(original)) repeat("let's keep it friendly so i can help with your resume.");
   else if (/^show (?:me )?an example[.!]?$/i.test(original) && st.topic && st.topic !== "done") repeat(`Example reply: ${exampleFor(st)}.`);
@@ -1243,14 +1407,24 @@ async function sayTurn(userId, resumeId, raw, ctx = {}) {
   else if (st.phase === "keep" || st.phase === "keep_summary") { out.messages.push(st.phase === "keep" ? "keep the lines you like above, then tap \"next\" (or tell me what to change)." : "keep the summary you like above, then tap \"next\"."); out.waiting = true; out.suggestions = (session.state || {}).pending || null; }
   else {
     const tri = SKIP_RE.test(original) ? { kind: "answer", english: original } : await triage(original, question);
+    // coach fix: sorted before anything is saved (the AI's verdict from the same call, word rules as a back-up)
+    const cls = sortable(st) && !SKIP_RE.test(original) && !YES_RE.test(original) && tri.kind !== "abusive" && tri.kind !== "question" && (tri.english || original)
+      ? sorter().classify({ english: tri.english || original, original, topic: st.topic, ai: tri }) : null;
+    if (cls && cls.section === "move") cls.section = null;
+    if (cls && !cls.section) { const askedPart = list(tri.sections).find((p) => sorter().kindOf(p.section || p.kind) === sectionOfTopic(st.topic) && str(p.text)); if (askedPart && cls.parts.length) cls.mainText = str(askedPart.text, MAX_ANSWER); }
+    // medium without the app's confirm card (older apps): saved, with the one-line note and the move button in the card
+    if (cls && cls.section && cls.section !== "unclear" && cls.confidence === "medium" && !st.sortUi) cls.confidence = "high";
     // fix/coach-v3-flow: resume information out of order (a project, job, course, achievement) is kept, wherever it comes
-    let info = st.v3 && tri.kind !== "abusive" && !SKIP_RE.test(original) ? resumeInfoIn(tri.english || original) : null;
+    let info = st.v3 && !cls && tri.kind !== "abusive" && !SKIP_RE.test(original) ? resumeInfoIn(tri.english || original) : null;
     // feat/coach-v3-ux: the fresher's "one more project, job or society role?": a job or a role when it reads like one,
     // else a project
     if (st.v3 && st.topic === "experience" && st.phase === "entry" && info && info !== "experience" && JOB_WORDS.test(tri.english || original)) info = null;
     if (st.v3 && st.track === "fresher" && st.topic === "experience" && st.phase === "entry" && !st.entryId && !SKIP_RE.test(original) && tri.kind === "answer" && !info && !JOB_WORDS.test(tri.english || original)) info = "projects";
     const offPlan = info && (tri.kind === "offtopic" || (ENTRY[st.topic] && st.phase === "entry") || st.topic === "contact" || st.topic === "target" || (st.topic === "education" && (st.phase !== "study" || !EDU_WORDS.test(tri.english || original))));
     if (tri.kind === "abusive") repeat("let's keep it friendly so i can help with your resume.");
+    else if (cls && cls.section === "unclear") askWhich(st, tri.english || original, original, cls, question, out);
+    else if (cls && cls.section && cls.confidence === "medium") confirmSort(st, tri.english || original, original, cls, question, out);
+    else if (cls && cls.section) { await moveAnswer(st, doc, cls.section, tri.english || original, original, out, sectionOfTopic(st.topic)); await saveParts(st, doc, cls.parts, original, out); }
     else if (offPlan && info !== st.topic) await detour(st, doc, info, tri.english || original, original, out);
     else if (tri.kind === "offtopic") repeat(st.v3 ? "that's not something i can help with here, but i'd love to help with your resume." : "i can only help with your resume here.");
     else if (tri.kind === "question" && st.v3 && st.topic && !["finish", "done"].includes(st.topic)) await answerQuestion(st, doc, original, question, out, userId);
@@ -1270,8 +1444,9 @@ async function sayTurn(userId, resumeId, raw, ctx = {}) {
       }
     } else {
       if (!st.topic) advance(st, plainOf(doc), { messages: [], cards: [] });
-      await handleAnswer(st, doc, tri.english || original, original, out);
+      await handleAnswer(st, doc, (cls && cls.mainText) || tri.english || original, original, out);
     }
+    if (cls && !cls.section && cls.parts.length) await saveParts(st, doc, cls.parts, original, out);
   }
   // nothing was saved (the resume is untouched, no lines to keep) and reading the answer failed: say so, keep the answer
   if (st.v3 && events().failed().some((r) => BUSY_ROUTES.includes(r)) && !doc.isModified() && !out.cards.filter(Boolean).length && !out.suggestions && !out.done && !list(out.guideMsgs).length) {
@@ -1390,6 +1565,37 @@ async function next(userId, resumeId, ctx = {}) {
   return finish(doc, session, st, out);
 }
 
+/** coach fix: move a saved entry to another section, or delete it (the card's undo / move / delete). The chat goes on
+ *  from where it was; when the entry was the one being asked about, the chat follows it (or moves on if it's gone). */
+async function move(userId, resumeId, { field, entryId, to } = {}, ctx = {}) {
+  const { doc, session } = await load(userId, resumeId);
+  const st = withCtx({ ...initialState(plainOf(doc)), ...(session.state || {}) }, ctx);
+  const out = { messages: [], cards: [], suggestions: null, ctx: { ...ctx, userId } };
+  const M = require("./resumeMove");
+  const fromField = M.fieldOf(field);
+  const r = M.moveEntry(doc, field, entryId, to);
+  const S = sorter().SECTION_NAME;
+  const pending = (session.state || {}).pending || null;
+  const following = st.entryId && String(st.entryId) === String(entryId) && (st.field || (ENTRY[st.topic] && ENTRY[st.topic].field)) === fromField;
+  if (r.deleted) {
+    out.messages.push("removed ✓");
+    if (following) { delete st.pending; nextTopic(st); } else { out.suggestions = pending; out.waiting = !!st.topic && st.topic !== "done"; }
+  } else {
+    const sec = M.SECTION[r.field];
+    out.cards.push({ ...cardOf(r.field, r.entry), note: `moved to ${S[sec] || sec}`, moved: { from: M.SECTION[fromField], to: sec } });
+    const entryTopic = Object.keys(ENTRY).find((k) => ENTRY[k].field === r.field);
+    if (following && entryTopic) {
+      Object.assign(st, { topic: entryTopic, field: r.field, entryId: String(r.entry._id) });
+      out.suggestions = pending && String(pending.entryId) === String(entryId) ? { ...pending, field: r.field, entryId: String(r.entry._id), section: entryTopic } : pending;
+      out.waiting = true;
+    } else if (following) { delete st.pending; nextTopic(st); }
+    else { out.suggestions = pending; out.waiting = !!st.topic && st.topic !== "done"; }
+    if (st.v3 && entryTopic) st.covered = [...new Set([...list(st.covered), entryTopic])];
+  }
+  return finish(doc, session, st, out);
+}
+
 module.exports = {
+  move,
   strengthOf, minimumMet, spellKey, start, say, keep, next, ChatError, countsOf, SKIP_RE, YES_RE, ABUSE_RE, triage, datesIn, keepOriginal, nameIn, numbersOk, PLAN, PLAN_V3, str, list, plainOf, cardOf, entryOf, QUESTIONS, ENTRY,
   FINISH_RE, resumeInfoIn, _triage: triage, _resumeInfoIn: resumeInfoIn };

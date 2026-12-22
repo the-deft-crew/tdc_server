@@ -47,7 +47,9 @@ const v3For = (req) => v3Client(req) && on("resumeCoachV3", req);
 // coach v4: the new app also says coach-v4; its chat replies carry the V4 score, labels and recruiter check (no AI, no
 // flag: the score is the same one every screen of that app shows)
 const v4Client = (req) => String(req.get("x-resume-client") || "").toLowerCase().split(/[\s,]+/).includes("coach-v4");
-const ctxOf = (req) => ({ v3: v3For(req), v4: v4Client(req) });
+// coach fix: the app shows the "here's what i'll add" card and the card's undo / move buttons (X-Resume-Client: coach-sort)
+const sortClient = (req) => String(req.get("x-resume-client") || "").toLowerCase().split(/[\s,]+/).includes("coach-sort");
+const ctxOf = (req) => ({ v3: v3For(req), v4: v4Client(req), sort: sortClient(req) });
 
 router.post("/coach", ...COACH, limit, handle(async (req, res) => res.json({ success: true, data: await coach.coach(req.body || {}) })));
 router.post("/check", ...COACH, limit, handle(async (req, res) => {
@@ -80,6 +82,38 @@ router.post("/chat/:resumeId/keep", ...COACH, handle(async (req, res) => {
   if (entryId != null && !isId(entryId)) return fail(res, 400, "BAD_ID", "entryId");
   res.json({ success: true, data: await chat.keep(req.userId, req.params.resumeId, { entryId, lines: Array.isArray(lines) ? lines : [], originals, kind: kind === "summary" ? "summary" : undefined }, ctxOf(req)) });
 }));
+// coach fix: a saved entry moved to another section (to: projects | experience | activities | volunteering |
+// certifications | awards | education) or deleted (to: "delete"), from the chat's cards
+const MOVE_TO = ["projects", "experience", "workExperience", "activities", "volunteering", "certifications", "awards", "education", "delete"];
+const moveBody = (req, res) => {
+  const { field, entryId, to } = req.body || {};
+  if (!isId(entryId)) { fail(res, 400, "BAD_ID", "entryId"); return null; }
+  if (!MOVE_TO.includes(String(to)) || !MOVE_TO.includes(String(field)) || field === "delete") { fail(res, 400, "BAD_SECTION", "pick a section"); return null; }
+  return { field: String(field), entryId: String(entryId), to: String(to) };
+};
+router.post("/chat/:resumeId/move", ...COACH, handle(async (req, res) => {
+  if (!isId(req.params.resumeId)) return fail(res, 400, "BAD_ID", "resumeId required");
+  const b = moveBody(req, res);
+  if (!b) return undefined;
+  try { res.json({ success: true, data: await chat.move(req.userId, req.params.resumeId, b, ctxOf(req)) }); }
+  catch (e) { if (e instanceof require("../services/resumeMove").MoveError) return fail(res, e.status, e.code, e.message); throw e; }
+}));
+// the builder's "move to another section" on any entry (old ones too): the resume and its V4 score, no chat
+router.post("/move/:resumeId", auth, gate("resumeV2"), handle(async (req, res) => {
+  if (!isId(req.params.resumeId)) return fail(res, 400, "BAD_ID", "resumeId required");
+  const b = moveBody(req, res);
+  if (!b) return undefined;
+  const Resume = require("../models/Resume");
+  const doc = await Resume.findOne({ _id: req.params.resumeId, user: req.userId });
+  if (!doc) return fail(res, 404, "NOT_FOUND", "resume not found");
+  const M = require("../services/resumeMove");
+  let r;
+  try { r = M.moveEntry(doc, b.field, b.entryId, b.to); } catch (e) { if (e instanceof M.MoveError) return fail(res, e.status, e.code, e.message); throw e; }
+  await doc.save();
+  const plain = JSON.parse(JSON.stringify(doc.toObject()));
+  const { scoreV4 } = require("../utils/resumeScoreV4");
+  res.json({ success: true, data: { resume: plain, moved: r.deleted ? null : { field: r.field, entryId: String(r.entry._id) }, deleted: !!r.deleted, v4: scoreV4(plain) } });
+}));
 router.post("/chat/:resumeId/next", ...COACH, handle(async (req, res) => {
   if (!isId(req.params.resumeId)) return fail(res, 400, "BAD_ID", "resumeId required");
   res.json({ success: true, data: await chat.next(req.userId, req.params.resumeId, ctxOf(req)) });
@@ -107,7 +141,8 @@ router.get("/quality/:resumeId", auth, gate("resumeV2", "resumeCoach", "resumeCo
 // against the student's day (assistBudget, RATE_LIMIT_RESUME_ASSIST_DAY_MAX, default 30) and the hourly resume_ai.
 //   POST /assist/bullets { notes, section, title, role, exclude[] } → { options: [3], placeholders }
 //   POST /assist/summary { resumeId, role? }                        → { options: [2] }
-//   POST /assist/skills  { resumeId, role? }                        → { suggestions, ai } (the role kit even without AI)
+//   POST /assist/skills  { resumeId, role?, exclude[] }             → { suggestions, items: [{ name, group, why }], groups, ai, more }
+//                        10–15, ranked by the profile; the kit, the entries and the field even without AI
 // The AI down, slow or over the day's cap: a friendly message (503 AI_UNAVAILABLE / 429 AI_DAILY_LIMIT) and the
 // student carries on by hand. Logs: counts and error types only.
 const assist = require("../services/resumeAssist");
@@ -145,11 +180,12 @@ router.post("/assist/skills", ...ASSIST, async (req, res) => {
   try {
     const resume = await ownResume(req);
     const role = req.body?.role;
+    const exclude = Array.isArray(req.body?.exclude) ? req.body.exclude.slice(0, 60) : []; // "more": the chips already shown
     if (!keySet() || !(await takeAssist(req))) {
-      const kitOnly = await assist.skills({ resume, role, noAi: true });
+      const kitOnly = await assist.skills({ resume, role, noAi: true, exclude });
       return res.json({ success: true, data: { ...kitOnly, ai: false, message: keySet() ? AI_DAY : AI_DOWN } });
     }
-    const out = await assist.skills({ resume, role });
+    const out = await assist.skills({ resume, role, exclude });
     res.json({ success: true, data: out.ai ? out : { ...out, message: AI_DOWN } });
   } catch (e) {
     if (e instanceof assist.AssistError) return fail(res, e.status, e.code, e.message);

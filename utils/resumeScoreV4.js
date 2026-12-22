@@ -16,12 +16,15 @@
 //   recruiterCheck(resume, { page }?, report?) → { verdict, verdictKey, role, reasons: [{ text, fix, stepKey }] (3) }
 //     verdictKey: "rejected" under 40 · "maybe" 40–69 · "shortlisted" 70+ with nothing empty and at least 60% of a page
 //     (otherwise "maybe", and the reasons say why). Built from the score's own parts, so the two can't disagree.
+//     misplaced: certificates / awards that read like a project or a job (utils/sectionCheck): they don't count (not on
+//           the page estimate) and "move … to projects" is the first fix
 //   pageEstimateV4(resume) → { lines, fill, pages }  about 58 text lines on an A4 page, 95 characters a line
 //   LABELS, PART_KEYS, labelOf(score)
 'use strict';
 const { linesOf, strongLine, resultIn, fullName, trackOf } = require('./resumeRules');
 const { kitFor } = require('./roleKits');
 const { nonsenseMetric } = require('./plausibility');
+const { misplacedOf } = require('./sectionCheck');
 
 const str = (v) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim());
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -64,8 +67,11 @@ function pageEstimateV4(resume) {
   section(r.projects, (p) => 1 + (list(p.technologies).length ? 1 : 0) + sumLines(linesOf(p, 'bullets')));
   section(r.activities, (a) => 1 + sumLines(linesOf(a, 'bullets')));
   section(r.volunteering, (a) => 1 + sumLines(linesOf(a, 'bullets')));
-  section(r.awards, (a) => 1 + textLines(a && a.note));
-  section(r.certifications, () => 1);
+  const wrong = {};
+  misplacedOf(r).forEach((m) => { wrong[m.field + ':' + (m.entryId || m.title)] = true; });
+  const counted = (field, key) => (x) => x && !wrong[field + ':' + (x._id ? String(x._id) : str(x[key]))];
+  section(list(r.awards).filter(counted('awards', 'title')), (a) => 1 + textLines(a && a.note));
+  section(list(r.certifications).filter(counted('certifications', 'name')), () => 1);
   const sk = list(r.skills).map((s) => str(typeof s === 'string' ? s : s && s.name)).filter(Boolean);
   if (sk.length) n += 2 + textLines(sk.join(', '));
   const lg = list(r.languages).filter((l) => str(l && l.name));
@@ -261,6 +267,9 @@ function scoreV4(resume, opts) {
   const top = [];
   const seen = {};
   const add = (t) => { if (t && !seen[t.text] && top.length < 3) { seen[t.text] = true; top.push(t); } };
+  // an entry in the wrong section first: it doesn't count until it's moved
+  const misplaced = misplacedOf(r);
+  misplaced.slice(0, 1).forEach((m) => add({ text: 'move "' + m.title.slice(0, 40) + '" from ' + (m.field === 'awards' ? 'awards' : 'certificates') + ' to ' + (m.to === 'workExperience' ? 'experience' : 'projects'), stepKey: m.field === 'awards' ? 'awards' : 'certifications', part: 'ats', gain: null, move: m }));
   holding.forEach((x) => add({ text: x.text, stepKey: x.stepKey, part: x.code === 'empty' ? 'ats' : 'page', gain: null }));
   // under 60% of a page the page always leads (it caps the score as soon as the rest improves)
   if ((page.fill < 0.6 || over) && parts.page.next) add({ text: parts.page.next.text, stepKey: parts.page.next.stepKey, part: 'page', gain: Math.round(parts.page.points - parts.page.got) });
@@ -272,6 +281,7 @@ function scoreV4(resume, opts) {
     parts: PART_KEYS.map((k) => parts[k]), caps: holding, top,
     page: { fill: page.fill, pages: page.pages, measured: page.measured, percent: pct },
     empty: empty.concat(emptyEntries.map((e) => 'entry:' + (e.id || e.title))),
+    misplaced,
   };
 }
 
