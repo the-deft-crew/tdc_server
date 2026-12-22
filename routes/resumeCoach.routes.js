@@ -3,7 +3,7 @@
 //   POST /coach       { action, facts }        → { suggestions, usedFacts, questions, ... }  (services/resumeCoach.js)
 //   POST /check       { field, text, current } → { issues }       live checks for one field (spelling cached by text)
 //   POST /autofix     { resumeId }             → { changes, patch } "fix everything", previewed; the app saves the patch
-//   POST /transcribe  multipart "audio" (≤ 60 s, ≤ 2 MB)  → { text }  speak mode (also needs resumeSpeak); never stored
+//   POST /transcribe  multipart "audio" (≤ 60 s, ≤ 2 MB), lang en / ur / sd → { text, lang }  speak mode (also needs resumeSpeak); never stored
 //   resume full fix, "build it by chatting" (services/resumeChat.js), saved per resume on the server:
 //   GET  /chat/:resumeId?topic=&alt=   → { all (the conversation so far), messages, suggestions, state, gaps, done }
 //   POST /chat/:resumeId        { text }               → the new messages (cards for what was added), suggestions, gaps
@@ -217,11 +217,26 @@ router.post("/assist/skills", ...ASSIST, async (req, res) => {
 });
 
 const audio = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } }).single("audio");
-router.post("/transcribe", auth, gate("resumeV2", "resumeSpeak"), limit, (req, res, next) => audio(req, res, (err) => (err ? fail(res, 413, "TOO_LONG", "keep it under a minute.") : next())), handle(async (req, res) => {
-  const seconds = Number(req.body?.seconds);
-  if (Number.isFinite(seconds) && seconds > 60) return fail(res, 413, "TOO_LONG", "keep it under a minute.");
-  const out = await coach.transcribe(req.file?.buffer, req.file?.mimetype || "audio/m4a");
-  res.json({ success: true, data: out }); // the audio was only in memory; nothing is kept
-}));
+// coach input (owner, 22 Dec): lang (en / ur / sd, from the app's chip) picks the language and script; voice has its
+// own daily cap (RATE_LIMIT_TRANSCRIBE_DAY_MAX, default 40), so it never uses up the AI writing help. Up to 60 s. The
+// audio is only in memory and is never stored; the text is sent back and never stored or logged (errors: name only).
+const VOICE_DAY = "you've used today's voice answers. you can still type, and voice is back tomorrow.";
+router.post("/transcribe", auth, gate("resumeV2", "resumeSpeak"), (req, res, next) => audio(req, res, (err) => (err ? fail(res, 413, "TOO_LONG", "keep it under a minute.") : next())), async (req, res) => {
+  try {
+    const seconds = Number(req.body?.seconds);
+    if (Number.isFinite(seconds) && seconds > 60) return fail(res, 413, "TOO_LONG", "keep it under a minute.");
+    const raw = req.body?.lang;
+    if (raw != null && raw !== "" && !require("../utils/voiceScript").langOf(raw)) return fail(res, 400, "BAD_LANG", "lang is en, ur or sd");
+    if (!req.file?.buffer?.length) return fail(res, 400, "NO_AUDIO", "nothing was recorded. tap the mic and talk.");
+    if (!keySet()) return fail(res, 503, "AI_UNAVAILABLE", "voice isn't available right now. you can type your answer.");
+    if (!(await require("../utils/userRateLimit").transcribeBudget.take(String(req.userId)))) return fail(res, 429, "VOICE_DAILY_LIMIT", VOICE_DAY);
+    const out = await coach.transcribe(req.file.buffer, req.file.mimetype || "audio/m4a", raw);
+    res.json({ success: true, data: out });
+  } catch (e) {
+    if (e instanceof coach.CoachError) return fail(res, e.status, e.code, e.message);
+    console.warn(`[resume-voice] failed=1 type=${(e && e.name) || "Error"}`);
+    return fail(res, 503, "AI_UNAVAILABLE", "couldn't turn that into text. try again or type it.");
+  }
+});
 
 module.exports = router;
