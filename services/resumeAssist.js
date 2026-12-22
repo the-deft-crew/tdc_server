@@ -141,32 +141,101 @@ async function summary({ resume, role } = {}) {
 }
 
 /** skill chips: the role kit first, then the AI's */
-async function skills({ resume, role, noAi } = {}) {
+// ---------- skills: 10–15 chips, grouped, each with a short "why" (coach fix) ----------
+// The candidates (the role kit's core and next skills, tools named in the student's own entries, the AI's ideas, common
+// skills for the degree's field) are merged and ranked by how well they match the profile: a skill the entries already
+// show first, then what the role asks for, then the AI's, then the field's. Never one the resume already has, never
+// one the app already showed ("more" sends those as exclude). With no AI (down, or over the day's cap) the same list
+// comes from the kit, the entries and the field, so there are always 10+.
+const SOFT_RE = /^(communication|teamwork|leadership|time management|problem solving|critical thinking|adaptability|creativity|attention to detail|presentation skills|public speaking|patience|empathy|organisation|organization|interpersonal skills|negotiation|persuasion|relationship building|mentoring|confidentiality|active listening|storytelling|collaboration)$/i;
+const COMMON = {
+  cs: ['Python', 'JavaScript', 'HTML', 'CSS', 'Git', 'SQL', 'Data Structures', 'Microsoft Excel', 'Problem Solving', 'Teamwork', 'Communication', 'Time Management'],
+  business: ['Microsoft Excel', 'Microsoft PowerPoint', 'Market Research', 'Report Writing', 'Data Analysis', 'Google Sheets', 'Communication', 'Presentation Skills', 'Teamwork', 'Time Management', 'Problem Solving', 'Negotiation'],
+  design: ['Canva', 'Adobe Photoshop', 'Adobe Illustrator', 'Figma', 'Typography', 'Branding', 'Creativity', 'Attention to Detail', 'Communication', 'Teamwork', 'Time Management', 'Presentation Skills'],
+  other: ['Microsoft Excel', 'Microsoft Word', 'Microsoft PowerPoint', 'Google Sheets', 'Canva', 'Report Writing', 'Research', 'Communication', 'Teamwork', 'Time Management', 'Problem Solving', 'Presentation Skills'],
+};
+// any shape the AI (or an old client) sends → a skill name, or ''
+const skillName = (x) => str(typeof x === 'string' ? x : x && typeof x === 'object' ? (x.name || x.skill || x.label || x.title || '') : '', 40).replace(/^[-•*\d.)\s]+/, '');
+const okName = (n) => !!n && n.length >= 2 && n.split(/\s+/).length <= 4 && !/[{}[\]<>]|object Object/.test(n);
+function groupOf(name) {
+  if (SOFT_RE.test(name)) return 'soft';
+  try { const m = require('../utils/skillTaxonomy').matchSkill(name); if (m && m.kind === 'exact') return m.skill.group === 'tools' ? 'tools' : m.skill.group === 'soft' ? 'soft' : 'technical'; } catch (e) { /* the list is optional */ }
+  return /\b(excel|word|powerpoint|sheets|canva|figma|photoshop|illustrator|git|github|jira|trello|notion|slack|wordpress|tableau|power bi|quickbooks|tally|zendesk|freshdesk|zoom|capcut|vs code|postman|docker|sap)\b/i.test(name) ? 'tools' : 'technical';
+}
+function fieldOf(r) {
+  const { degreeFamily } = require('../utils/roleKits');
+  const deg = list(r.education).map((e) => [str(e && e.degree), str(e && e.fieldOfStudy)].join(' ')).join(' ');
+  const fam = degreeFamily(deg);
+  if (fam !== 'other') return fam;
+  const t = list(r.projects).map((p) => [str(p && p.name), str(p && p.description), list(p && p.technologies).join(' ')].join(' ')).join(' ');
+  return /\b(app|website|code|python|java|react|api|database|software)\b/i.test(t) ? 'cs' : 'other';
+}
+const FIELD_ROLE = { cs: 'software engineer', business: 'business analyst', design: 'graphic designer' };
+
+/**
+ * @returns {{ suggestions: string[], items: { name, group, why }[], groups: { technical, tools, soft }, ai: boolean, more: boolean }}
+ */
+async function skills({ resume, role, noAi, exclude, limit } = {}) {
   const r = resume || {};
   const target = str(role, 100) || targetRoleOf(r);
-  const have = new Set(list(r.skills).map((s) => str(typeof s === 'string' ? s : s && s.name).toLowerCase()).filter(Boolean));
-  const kit = kitFor(target);
-  const fromKit = kit ? kit.core.filter((s) => !have.has(s.toLowerCase())) : [];
+  const max = Math.max(10, Math.min(15, Number(limit) || 15));
+  const have = new Set(list(r.skills).map((s) => skillName(s).toLowerCase()).filter(Boolean));
+  const shown = new Set(list(exclude).map((s) => skillName(s).toLowerCase()).filter(Boolean));
+  const field = fieldOf(r);
+  const kit = kitFor(target) || kitFor(FIELD_ROLE[field] || '');
   const facts = factsOf(r);
-  if (noAi || (!target && !facts.experience.length && !facts.projects.length && !facts.education.length)) return { suggestions: fromKit.slice(0, 12), ai: false };
-  let fromAi = [];
-  let ai = false;
-  try {
-    const out = await askJson(
-      'Suggest 10 skills that fit this student\'s target role, based on their degree, experience and projects. Short skill names only '
-      + '(1 to 3 words), a mix of tools and abilities. Do not repeat skills they already have.',
-      { targetRole: target, degree: facts.education, experience: facts.experience.map((x) => x.role), projects: facts.projects.map((p) => ({ name: p.name, tools: p.tools })), current: [...have].slice(0, 30), format: { skills: ['...'] } },
-      250,
-    );
-    fromAi = list(out.skills).map((s) => str(s, 40)).filter((s) => s && s.split(/\s+/).length <= 4 && !have.has(s.toLowerCase()));
-    ai = true;
-  } catch (e) {
-    log('skills', { failed: 1, kit: fromKit.length });
+  const certs = list(r.certifications).map((c) => [str(c && c.name), str(c && c.organization)].filter(Boolean).join(', ')).filter(Boolean);
+  const profile = [facts.education.join(' '), ...facts.projects.map((p) => [p.name, p.lines.join(' '), p.tools.join(' ')].join(' ')),
+    ...facts.experience.map((e) => [e.role, e.lines.join(' ')].join(' ')), ...facts.activities.map((a) => [a.role, a.lines.join(' ')].join(' ')), certs.join(' '), list(r.coursework).join(' ')].join('\n').toLowerCase();
+  const cand = new Map();
+  const add = (raw, points, why, group) => {
+    const name = skillName(raw);
+    if (!okName(name)) return;
+    const k = name.toLowerCase();
+    if (have.has(k) || shown.has(k)) return;
+    const c = cand.get(k) || { name, group: group || groupOf(name), why: '', score: 0, order: cand.size };
+    c.score += points;
+    if (why && (!c.why || points >= 3)) c.why = str(why, 60);
+    cand.set(k, c);
+  };
+  const shownIn = (name) => { const k = name.toLowerCase(); return k.length > 2 && new RegExp('(^|[^a-z0-9+#])' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^a-z0-9+#])').test(profile); };
+  // 1. tools the student's own entries name (the strongest match)
+  facts.projects.forEach((p) => p.tools.forEach((t) => add(t, 4, `used in ${p.name || 'your project'}`)));
+  // 2. the role's kit (its core, then its next skills); a kit skill the entries show scores higher
+  const kitWhy = kit ? `${(target || kit.label).toLowerCase()} roles ask for it` : '';
+  if (kit) {
+    kit.core.forEach((n) => add(n, shownIn(n) ? 5 : 3, shownIn(n) ? 'your entries show it' : kitWhy));
+    list(kit.more).forEach((n) => add(n, shownIn(n) ? 4 : 1.5, shownIn(n) ? 'your entries show it' : kitWhy));
   }
-  const seen = new Set();
-  const suggestions = fromKit.concat(fromAi).filter((s) => { const k = s.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 12);
-  if (ai) log('skills', { suggestions: suggestions.length, kit: fromKit.length });
-  return { suggestions, ai };
+  // 3. the AI's ideas from the whole profile
+  let ai = false;
+  if (!noAi) {
+    try {
+      const out = await askJson(
+        'Suggest 15 skills for this student: what the target role needs AND what their degree, experience, projects, certificates and activities show. '
+        + 'Short skill names only (1 to 3 words). For each give its group (technical, tools or soft) and a short why (under 8 words, e.g. "used in your Quiz app", "web developer roles need it"). '
+        + 'Do not repeat skills they already have. Never invent experience.',
+        { targetRole: target, degree: facts.education, experience: facts.experience.map((x) => x.role), projects: facts.projects.map((p) => ({ name: p.name, tools: p.tools, lines: p.lines.slice(0, 2) })), certificates: certs.slice(0, 6), activities: facts.activities.map((a) => a.role).slice(0, 4), current: [...have].slice(0, 30), format: { skills: [{ name: '...', group: 'technical', why: '...' }] } },
+        700,
+      );
+      let got = list(out.skills);
+      if (!got.length) got = ['technical', 'tools', 'soft'].flatMap((g) => list(out[g]).map((n) => ({ name: n, group: g })));
+      if (got.length === 1 && typeof got[0] === 'string' && got[0].includes(',')) got = got[0].split(',');
+      got.forEach((x) => { const n = skillName(x); const g = x && typeof x === 'object' && ['technical', 'tools', 'soft'].includes(x.group) ? x.group : null; add(n, shownIn(n) ? 4 : 2, x && x.why ? x.why : 'fits your profile', g); });
+      ai = true;
+    } catch (e) {
+      log('skills', { failed: 1, kit: kit ? kit.core.length : 0 });
+    }
+  }
+  // 4. common skills for the degree's field: there are always 10+
+  (COMMON[field] || COMMON.other).forEach((n) => add(n, shownIn(n) ? 3 : 0.5, shownIn(n) ? 'your entries show it' : 'common for your field'));
+  COMMON.other.forEach((n) => add(n, 0.25, 'useful for most jobs'));
+  const ranked = [...cand.values()].sort((x, y) => (y.score - x.score) || (x.order - y.order));
+  const items = ranked.slice(0, max).map(({ name, group, why }) => ({ name, group, why }));
+  const groups = { technical: [], tools: [], soft: [] };
+  items.forEach((x) => groups[x.group].push(x.name));
+  if (ai) log('skills', { suggestions: items.length, kit: kit ? kit.core.length : 0 });
+  return { suggestions: items.map((x) => x.name), items, groups, ai, more: ranked.length > max };
 }
 
-module.exports = { bullets, summary, skills, placeholderNumbers, AssistError, TIMEOUT_MS, _setClient: (c) => { client = c; }, model };
+module.exports = { bullets, summary, skills, skillName, groupOf, placeholderNumbers, AssistError, TIMEOUT_MS, _setClient: (c) => { client = c; }, model };

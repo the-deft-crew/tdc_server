@@ -84,6 +84,30 @@ SQL|hard||swe,biz,data
 HTML|hard|html5|swe,design
 CSS|hard|css3|swe,design
 React|hard|react.js,reactjs,react js|swe
+Responsive Design|hard|responsive web design,mobile-first design,mobile first design|swe,design
+Tailwind CSS|tools|tailwind,tailwindcss|swe
+Bootstrap|tools|bootstrap css|swe
+Debugging|hard|debug,bug fixing|swe
+Data Structures|hard|dsa,data structures and algorithms|swe
+Interviewing|soft|interviews,conducting interviews|hr
+Grammarly|tools||writing
+Content Strategy|hard||writing,smm
+Editing|hard||writing
+Storytelling|soft||writing,smm
+Accounts Payable|hard||acct
+Accounts Receivable|hard||acct
+Bank Reconciliation|hard|bank reconciliations|acct
+Pivot Tables|hard|pivot table,pivottables|data,acct
+Email Support|hard|email handling|support
+Student Assessment|hard|assessment,grading|teach
+Mentoring|soft|mentorship|teach
+Instagram Marketing|hard|instagram growth|smm
+Content Calendar|hard|content planning|smm
+HR Policies|hard|hr policy|hr
+Confidentiality|soft||hr
+Persuasion|soft|persuasive|sales
+Relationship Building|soft|client relationships|sales
+Sales Reporting|hard|sales reports|sales
 React Native|hard|reactnative|swe
 Node.js|hard|node,nodejs,node js|swe
 Express|hard|express.js,expressjs|swe
