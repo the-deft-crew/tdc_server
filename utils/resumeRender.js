@@ -307,6 +307,21 @@ const lines = (text, extra = []) => {
   return paras.map((p) => `<p dir="auto">${esc(p)}</p>`).join('') + (bullets.length ? `<ul>${bullets.map((b) => `<li dir="auto">${esc(b)}</li>`).join('')}</ul>` : '');
 };
 
+// coach polish: a project's bullets (the new list) print as bullets; its description adds only the lines that are not
+// already a bullet (it holds the same lines for older apps). A project without bullets prints as before.
+const squashed = (s) => str(s).toLowerCase().replace(/^[-•*▪◦]\s*/, '').replace(/[^a-z0-9\u0600-\u06ff]+/g, '');
+const projectLines = (p) => {
+  const b = list(p.bullets).map(str).filter(Boolean);
+  if (!b.length) return lines(p.description);
+  const seen = new Set(b.map(squashed));
+  return lines(str(p.description).split(/\n+/).filter((l) => str(l) && !seen.has(squashed(l))).join('\n'), b);
+};
+// a project's technologies, without one that is (or contains) the project's own name: "Raftar", "raftar application"
+const projectTech = (p) => {
+  const name = squashed(p.name);
+  return list(p.technologies).map(str).filter(Boolean).filter((t) => !(name && squashed(t).indexOf(name) >= 0));
+};
+
 const entry = (title, sub, date, body) => `
   <div class="entry">
     <div class="row"><span class="t" dir="auto">${title}</span>${date ? `<span class="d">${esc(date)}</span>` : ''}</div>
@@ -381,9 +396,9 @@ function body(resume, look = {}, verified) {
 
   const projects = list(r.projects).filter((p) => p && str(p.name)).map((p) => entry(
     esc(str(p.name)) + (str(p.url) ? ` · ${link(p.url)}` : '') + (str(p.githubUrl) ? ` · ${link(p.githubUrl)}` : ''),
-    esc(list(p.technologies).map(str).filter(Boolean).join(', ')),
+    esc(projectTech(p).join(', ')),
     formatDateRange(p.startDate, p.endDate, false),
-    lines(p.description),
+    projectLines(p),
   )).join('');
 
   const skills = list(r.skills).map((s) => str(typeof s === 'string' ? s : s?.name)).filter(Boolean);

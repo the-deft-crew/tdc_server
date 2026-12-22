@@ -68,7 +68,9 @@ const resumeSchema = new mongoose.Schema({
     achievements: [String],
     companyWebsite: { type: String, default: '' },
     // feat/coach-guide: added by the coach with only a name: off the PDF until it has a line (renderers skip it)
-    draft: { type: Boolean, default: undefined }
+    draft: { type: Boolean, default: undefined },
+    // coach polish: the student's own words, saved because the AI couldn't rewrite them: shown, and listed as a fix
+    needsFix: { type: Boolean, default: undefined }
   }],
   certifications: [{
     name: { type: String, default: '' },
@@ -86,7 +88,11 @@ const resumeSchema = new mongoose.Schema({
     endDate: { type: Date },
     url: { type: String, default: '' },
     githubUrl: { type: String, default: '' },
-    draft: { type: Boolean, default: undefined } // feat/coach-guide
+    // coach polish: the project's lines as a list (like a job's achievements); description keeps the same lines for
+    // older apps, and an old resume's description is read as its bullets
+    bullets: [String],
+    draft: { type: Boolean, default: undefined }, // feat/coach-guide
+    needsFix: { type: Boolean, default: undefined } // coach polish
   }],
   languages: [{
     name: { type: String, default: '' },
@@ -105,7 +111,8 @@ const resumeSchema = new mongoose.Schema({
     current: { type: Boolean, default: false },
     description: { type: String, default: '' },
     bullets: [String],
-    draft: { type: Boolean, default: undefined } // feat/coach-guide
+    draft: { type: Boolean, default: undefined }, // feat/coach-guide
+    needsFix: { type: Boolean, default: undefined } // coach polish
   }],
   volunteering: [{
     organisation: { type: String, default: '' },
@@ -114,7 +121,8 @@ const resumeSchema = new mongoose.Schema({
     endDate: { type: Date },
     current: { type: Boolean, default: false },
     description: { type: String, default: '' },
-    bullets: [String]
+    bullets: [String],
+    needsFix: { type: Boolean, default: undefined } // coach polish
   }],
   awards: [{
     title: { type: String, default: '' },

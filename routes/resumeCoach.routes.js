@@ -114,6 +114,24 @@ router.post("/move/:resumeId", auth, gate("resumeV2"), handle(async (req, res) =
   const { scoreV4 } = require("../utils/resumeScoreV4");
   res.json({ success: true, data: { resume: plain, moved: r.deleted ? null : { field: r.field, entryId: String(r.entry._id) }, deleted: !!r.deleted, v4: scoreV4(plain) } });
 }));
+// coach polish: the one-tap fixes with no AI: merge a pair told twice, or write names with capitals. The resume and its V4
+// score come back (the score updates straight away). Nothing changes until the student taps the fix.
+//   POST /tidy/:resumeId { action: "merge", field, ids: [keep, other] } | { action: "case" }
+router.post("/tidy/:resumeId", auth, gate("resumeV2"), handle(async (req, res) => {
+  if (!isId(req.params.resumeId)) return fail(res, 400, "BAD_ID", "resumeId required");
+  const b = req.body || {};
+  if (b.action !== "merge" && b.action !== "case") return fail(res, 400, "BAD_ACTION", "merge or case");
+  if (b.action === "merge" && !(Array.isArray(b.ids) && b.ids.length === 2 && b.ids.every(isId))) return fail(res, 400, "BAD_ID", "two entry ids");
+  const doc = await require("../models/Resume").findOne({ _id: req.params.resumeId, user: req.userId });
+  if (!doc) return fail(res, 404, "NOT_FOUND", "resume not found");
+  const T = require("../services/resumeTidy");
+  let r;
+  try { r = b.action === "merge" ? T.mergePair(doc, String(b.field || ""), b.ids) : T.tidyCase(doc); } catch (e) { if (e instanceof T.TidyError) return fail(res, e.status, e.code, e.message); throw e; }
+  await doc.save();
+  const plain = JSON.parse(JSON.stringify(doc.toObject()));
+  res.json({ success: true, data: { resume: plain, done: r, v4: require("../utils/resumeScoreV4").scoreV4(plain) } });
+}));
+
 router.post("/chat/:resumeId/next", ...COACH, handle(async (req, res) => {
   if (!isId(req.params.resumeId)) return fail(res, 400, "BAD_ID", "resumeId required");
   res.json({ success: true, data: await chat.next(req.userId, req.params.resumeId, ctxOf(req)) });
@@ -174,6 +192,10 @@ router.post("/assist/bullets", ...ASSIST, assistRun("bullets", async (req) => {
   const b = req.body || {};
   return assist.bullets({ notes: b.notes, section: SECTIONS.includes(b.section) ? b.section : "experience", title: b.title, role: b.role, exclude: Array.isArray(b.exclude) ? b.exclude : [] });
 }));
+// coach polish: "make this professional" on one saved entry: 2–4 lines from its own words (what was built, the tools,
+// their part, a result only if they gave one, else [X]). The app shows them in the editable card before saving.
+//   POST /assist/entry { resumeId, field, entryId, role? } → { lines: [2–4], placeholders }
+router.post("/assist/entry", ...ASSIST, assistRun("entry", async (req) => assist.entry({ resume: await ownResume(req), field: req.body?.field, entryId: req.body?.entryId, role: req.body?.role })));
 router.post("/assist/summary", ...ASSIST, assistRun("summary", async (req) => assist.summary({ resume: await ownResume(req), role: req.body?.role })));
 // skills: the role kit needs no AI, so the chips come back even when the AI can't help (ai: false + message)
 router.post("/assist/skills", ...ASSIST, async (req, res) => {

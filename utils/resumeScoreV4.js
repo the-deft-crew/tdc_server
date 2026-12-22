@@ -25,6 +25,7 @@ const { linesOf, strongLine, resultIn, fullName, trackOf } = require('./resumeRu
 const { kitFor } = require('./roleKits');
 const { nonsenseMetric } = require('./plausibility');
 const { misplacedOf } = require('./sectionCheck');
+const { duplicatesOf, lowercaseName } = require('./entryMatch');
 
 const str = (v) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim());
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -122,8 +123,22 @@ function groupPoints(es, points, wantEntries, wantLines) {
   return { got: count + depth + quality, filled: filled.length, lines, q };
 }
 
+// coach polish: the second of two same entries ("Legalsahulat" twice) doesn't count: it adds no points and no page
+function withoutDuplicates(r, dups) {
+  if (!dups.length) return r;
+  const drop = {};
+  dups.forEach((d) => { if (d.ids[1]) drop[d.field + ':' + d.ids[1]] = true; });
+  const out = Object.assign({}, r);
+  Object.keys(out).forEach((f) => { if (Array.isArray(out[f])) out[f] = out[f].filter((x) => !(x && x._id && drop[f + ':' + String(x._id)])); });
+  return out;
+}
+const STEP_OF_FIELD = { projects: 'projects', workExperience: 'experience', activities: 'activities', volunteering: 'volunteering', certifications: 'certifications', awards: 'awards', education: 'education' };
+const WORD = (s) => str(s).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
+
 function scoreV4(resume, opts) {
-  const r = resume || {};
+  const r0 = resume || {};
+  const dups = duplicatesOf(r0);
+  const r = withoutDuplicates(r0, dups);
   const o = opts || {};
   const pi = r.personalInfo || {};
   const fresher = trackOf(r) === 'fresher';
@@ -211,7 +226,7 @@ function scoreV4(resume, opts) {
       : !eDeg ? { text: 'add the degree or programme', stepKey: 'education' }
         : !eDates ? { text: 'add your graduation year (or expected)', stepKey: 'education' }
           : !eInst ? { text: 'add the institute name', stepKey: 'education' }
-            : { text: 'add your CGPA, a relevant course or an achievement', stepKey: 'education' },
+            : { text: 'add a relevant course or an achievement', stepKey: 'education' },
     'recruiters check education first for students and new graduates.');
 
   // ---- skills: 10
@@ -260,6 +275,32 @@ function scoreV4(resume, opts) {
   else if (!over && page.fill < 0.6) cap('page_short', Math.round(35 + ((page.fill - 0.3) / 0.3) * 34), parts.page.next.text, parts.page.next.stepKey);
   if (over) cap('page_over', 84, parts.page.next.text, 'review');
   if (!noEmpty) cap('empty', 84, parts.ats.next.text, parts.ats.next.stepKey);
+
+  // ---- coach polish: what still makes it look unfinished. Each one is a fix (with what the app needs to do it in one
+  // tap) and holds the score under "ready to send" until it's gone.
+  const polish = [];
+  dups.forEach((d) => polish.push({ code: 'duplicate', max: 74, text: (d.title || 'an entry').slice(0, 40) + ' appears twice → merge', stepKey: STEP_OF_FIELD[d.field] || 'review', merge: { field: d.field, ids: d.ids } }));
+  list(r.workExperience).filter((w) => w && (str(w.company) || str(w.position)) && !w.draft && !w.startDate && (w.current || w.endDate)).forEach((w) => {
+    polish.push({ code: 'start_date', max: 79, text: 'add start date for ' + (str(w.company) || str(w.position)).slice(0, 40), stepKey: 'experience', entryId: w._id ? String(w._id) : null, field: 'workExperience' });
+  });
+  const LINE_FIELD = [[jobs, 'workExperience'], [entriesOf(r.projects, 'bullets', (p) => str(p.name)), 'projects'], [entriesOf(r.activities, 'bullets', (a) => str(a.organisation) || str(a.role)), 'activities'], [entriesOf(r.volunteering, 'bullets', (a) => str(a.organisation) || str(a.role)), 'volunteering']];
+  // jobs and projects need 2+ lines; a one-line activity or volunteering entry is normal, so it only counts when it's a draft
+  LINE_FIELD.forEach(([es, field]) => es.filter((e) => e.lines.length && !e.entry.draft && (e.entry.needsFix || (e.lines.length < 2 && (field === 'workExperience' || field === 'projects')))).forEach((e) => {
+    const name = (str(field === 'workExperience' ? e.entry.company || e.entry.position : field === 'projects' ? e.entry.name : e.entry.organisation || e.entry.role) || 'this entry').slice(0, 40);
+    polish.push({ code: 'one_line', max: 79, text: e.entry.needsFix ? 'make ' + name + ' professional (your words are saved as a draft)' : name + ' has one line: make it professional', stepKey: STEP_OF_FIELD[field], professional: { field, entryId: e.id } });
+  }));
+  const named = [];
+  list(r.workExperience).forEach((w) => [w && w.company, w && w.position].forEach((x) => { if (lowercaseName(x)) named.push(str(x)); }));
+  list(r.projects).forEach((p) => { if (p && lowercaseName(p.name)) named.push(str(p.name)); });
+  list(r.activities).concat(list(r.volunteering)).forEach((a) => [a && a.organisation, a && a.role].forEach((x) => { if (lowercaseName(x)) named.push(str(x)); }));
+  list(r.education).forEach((e) => [e && e.institution, e && e.degree].forEach((x) => { if (lowercaseName(x)) named.push(str(x)); }));
+  if (named.length) polish.push({ code: 'name_case', max: 84, text: 'write ' + (named.length === 1 ? '"' + named[0].slice(0, 30) + '"' : named.length + ' names') + ' with capitals', stepKey: 'review', tidy: 'case' });
+  const sWords = WORD(summary);
+  const repeats = summary && jobs.concat(entriesOf(r.projects, 'bullets', (p) => str(p.name))).some((e) => e.lines.some((l) => { const w = WORD(l); return w.length >= 5 && w.filter((x) => sWords.indexOf(x) >= 0).length / w.length >= 0.8; }));
+  if (repeats) polish.push({ code: 'summary_repeat', max: 84, text: 'rewrite your summary: it repeats your experience lines', stepKey: 'summary' });
+  const capsOf = {};
+  polish.forEach((p) => { if (!(p.code in capsOf) || p.max < capsOf[p.code].max) capsOf[p.code] = p; });
+  Object.keys(capsOf).forEach((k) => cap(k, capsOf[k].max, capsOf[k].text, capsOf[k].stepKey));
   score = Math.max(0, Math.min(100, score));
   const holding = caps.filter((x) => x.holding !== false).map(({ holding: _h, ...x }) => x);
 
@@ -270,15 +311,20 @@ function scoreV4(resume, opts) {
   // an entry in the wrong section first: it doesn't count until it's moved
   const misplaced = misplacedOf(r);
   misplaced.slice(0, 1).forEach((m) => add({ text: 'move "' + m.title.slice(0, 40) + '" from ' + (m.field === 'awards' ? 'awards' : 'certificates') + ' to ' + (m.to === 'workExperience' ? 'experience' : 'projects'), stepKey: m.field === 'awards' ? 'awards' : 'certifications', part: 'ats', gain: null, move: m }));
-  holding.forEach((x) => add({ text: x.text, stepKey: x.stepKey, part: x.code === 'empty' ? 'ats' : 'page', gain: null }));
+  polish.forEach((p) => add({ text: p.text, stepKey: p.stepKey, part: p.code, gain: null, ...(p.merge ? { merge: p.merge } : {}), ...(p.professional ? { professional: p.professional } : {}), ...(p.entryId ? { entryId: p.entryId, field: p.field } : {}), ...(p.tidy ? { tidy: p.tidy } : {}) }));
+  const polishCodes = polish.map((p) => p.code);
+  holding.filter((x) => polishCodes.indexOf(x.code) < 0).forEach((x) => add({ text: x.text, stepKey: x.stepKey, part: x.code === 'empty' ? 'ats' : 'page', gain: null }));
   // under 60% of a page the page always leads (it caps the score as soon as the rest improves)
   if ((page.fill < 0.6 || over) && parts.page.next) add({ text: parts.page.next.text, stepKey: parts.page.next.stepKey, part: 'page', gain: Math.round(parts.page.points - parts.page.got) });
   PART_KEYS.map((k) => parts[k]).filter((p) => p.next).sort((a, b) => (b.points - b.got) - (a.points - a.got))
     .forEach((p) => add({ text: p.next.text, stepKey: p.next.stepKey, part: p.key, gain: Math.round(p.points - p.got) }));
   const l = labelOf(score);
+  // every fix, in order (the top 3 are its start): the compact "3 fixes" list
+  const fixes = top.slice();
+  polish.slice(3).forEach((p) => { if (fixes.length < 8 && !fixes.some((f) => f.text === p.text)) fixes.push({ text: p.text, stepKey: p.stepKey, part: p.code, gain: null, ...(p.merge ? { merge: p.merge } : {}), ...(p.professional ? { professional: p.professional } : {}), ...(p.entryId ? { entryId: p.entryId, field: p.field } : {}), ...(p.tidy ? { tidy: p.tidy } : {}) }); });
   return {
     version: 4, score, label: l.text, labelKey: l.key, track: fresher ? 'fresher' : 'experienced', role,
-    parts: PART_KEYS.map((k) => parts[k]), caps: holding, top,
+    parts: PART_KEYS.map((k) => parts[k]), caps: holding, top, fixes, duplicates: dups,
     page: { fill: page.fill, pages: page.pages, measured: page.measured, percent: pct },
     empty: empty.concat(emptyEntries.map((e) => 'entry:' + (e.id || e.title))),
     misplaced,

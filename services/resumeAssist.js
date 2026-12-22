@@ -103,6 +103,33 @@ async function bullets({ notes, section, title, role, exclude } = {}) {
   return { options: c.kept.slice(0, 3), placeholders: c.placeholders > 0, ai: true };
 }
 
+/** coach polish: "make this professional": one saved entry's own words → 2–4 lines (never a new fact or number) */
+const ENTRY_FIELDS = { projects: 'project', workExperience: 'job', experience: 'job', activities: 'society or volunteer role', volunteering: 'society or volunteer role' };
+async function entry({ resume, field, entryId, role } = {}) {
+  const M = require('../utils/entryMatch');
+  const f = field === 'experience' ? 'workExperience' : field;
+  if (!ENTRY_FIELDS[f]) throw new AssistError(400, 'BAD_FIELD', 'pick a project, job or society entry');
+  const e = list(resume && resume[f]).find((x) => x && String(x._id) === String(entryId));
+  if (!e) throw new AssistError(404, 'ENTRY_GONE', 'that entry isn\'t on your resume any more');
+  const words = M.linesOfEntry(f, e);
+  const tools = f === 'projects' ? M.techOf(e) : [];
+  const title = M.titleOf(f, e);
+  if (!words.join(' ').split(/\s+/).filter(Boolean).length) throw new AssistError(400, 'NOTES_TOO_SHORT', 'write a few words about what you did first');
+  const target = str(role, 100) || targetRoleOf(resume || {});
+  const out = await askJson(
+    `Rewrite a student's own words about one ${ENTRY_FIELDS[f]} into 2 to 4 resume lines (8 to 22 words each), starting with a `
+    + 'past-tense action verb. Cover what was built or done, the tools used, the student\'s own part, and a result. Use only what '
+    + 'the words say: no new facts, tools, numbers or results. Where a result or number would go and none is given, write [X].',
+    { [ENTRY_FIELDS[f] === 'project' ? 'project' : 'role']: str(title, 120), words: words.map((w) => str(w, 300)), tools, targetRole: target, format: { lines: ['...', '...', '...'] } },
+    450,
+  );
+  const corpus = [words.join('\n'), title, tools.join(', '), target].join('\n');
+  const c = clean(list(out.lines || out.options), corpus, [], 'bullet');
+  log('entry', { lines: Math.min(4, c.kept.length), dropped: c.dropped, placeholders: c.placeholders });
+  if (!c.kept.length) throw new AssistError(503, 'AI_UNAVAILABLE', 'AI help isn\'t available right now. You can keep writing yourself and try again in a minute.');
+  return { lines: c.kept.slice(0, 4), placeholders: c.placeholders > 0, field: f, entryId: String(e._id), ai: true };
+}
+
 // the student's own facts, for the summary (no contact details are sent)
 function factsOf(r) {
   const res = r || {};
@@ -238,4 +265,4 @@ async function skills({ resume, role, noAi, exclude, limit } = {}) {
   return { suggestions: items.map((x) => x.name), items, groups, ai, more: ranked.length > max };
 }
 
-module.exports = { bullets, summary, skills, skillName, groupOf, placeholderNumbers, AssistError, TIMEOUT_MS, _setClient: (c) => { client = c; }, model };
+module.exports = { bullets, entry, summary, skills, skillName, groupOf, placeholderNumbers, AssistError, TIMEOUT_MS, _setClient: (c) => { client = c; }, model };
