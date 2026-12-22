@@ -281,7 +281,9 @@ const resumeSchema = new mongoose.Schema({
     // the minimums (older finished resumes: advice only). waived = "I really don't have this" (experience, projects,
     // education_extra): the item counts once a fresher alternative is added, never by the waiver alone.
     gate: { type: Boolean, default: undefined },
-    waived: { type: [String], default: undefined }
+    waived: { type: [String], default: undefined },
+    // coach v4: the builder step the student was on (its key: role, personal, education, …), to reopen there
+    lastStep: { type: String, maxlength: 20, default: undefined }
   },
   // resume full fix: the page as the app measured it on the real render (preview WebView): fill 1 = one full page.
   // key = utils/resumeRender layoutKey of the render it measured; a different key (content or template changed) = stale.
@@ -419,6 +421,17 @@ resumeSchema.index({ createdAt: -1 });
 // Pre-save middleware
 resumeSchema.pre('save', function () {
   this.updatedAt = new Date();
+  // coach v4 (owner, 22 Dec): the target role lives in targetJob.jobTitle. An older resume with the role only in
+  // targetJobs[0] or personalInfo.title gets it copied there; the old fields stay as they are (older apps read them).
+  try {
+    const role = (v) => (typeof v === 'string' ? v.trim() : '');
+    if (!role(this.targetJob && this.targetJob.jobTitle)) {
+      const old = role(this.targetJobs && this.targetJobs[0] && this.targetJobs[0].jobTitle) || role(this.personalInfo && this.personalInfo.title);
+      if (old) this.set('targetJob.jobTitle', old.slice(0, 120));
+    }
+  } catch (error) {
+    console.error('Error copying the target role:', error.name);
+  }
   try {
     // "resume strength": the same calculation the app shows (utils/resumeRules)
     this.completionPercentage = resumeStrength(this).score;

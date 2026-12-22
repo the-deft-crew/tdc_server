@@ -1040,7 +1040,30 @@ function uxOf(st, plain, quality, session, gaps) {
   const strength = strengthOf(st, plain);
   const out = { progress: u.progressOf(st, plain, quality), tips: u.tipsOf(st, plain, strength), chips: u.chipsFor(st, plain) };
   if (session && session.done) out.finish = u.finishCardOf(st, plain, session, quality, gaps || strength.gaps);
+  // coach v4 (the app sends coach-v4): the same V4 score, labels and recruiter check as every other screen of that app;
+  // the progress header and the finish card use them instead of V3 and the old friendly labels
+  if (st.v4) {
+    const V4 = require("../utils/resumeScoreV4");
+    const page = pageOfDoc(plain);
+    const report = V4.scoreV4(plain, { page });
+    const check = V4.recruiterCheck(plain, { page }, report);
+    out.v4 = { score: report.score, label: report.label, labelKey: report.labelKey, parts: report.parts, top: report.top, caps: report.caps, page: report.page, check };
+    out.progress = { ...out.progress, score: report.score, label: report.label, labelKey: report.labelKey };
+    if (out.finish) {
+      const before = typeof st.scoreStartV4 === "number" ? st.scoreStartV4 : report.score;
+      out.finish = { ...out.finish, before, after: report.score, beforeLabel: V4.labelOf(before).text, afterLabel: report.label, check };
+    }
+  }
   return out;
+}
+// the page as the app measured it, while it still matches the resume (models/Resume.js strengthNow); else the estimate
+function pageOfDoc(plain) {
+  try {
+    const l = (plain && plain.layout) || {};
+    const { layoutKey } = require("../utils/resumeRender");
+    if (l.key && typeof l.fill === "number" && l.key === layoutKey(plain, plain.template, plain.customStyles || {})) return { fill: l.fill, pages: l.pages || 1 };
+  } catch (e) { /* the estimate */ }
+  return null;
 }
 
 /** open the chat (first question, or where it left off); topic: a gap key from the gap check ("help me write this"),
@@ -1048,6 +1071,7 @@ function uxOf(st, plain, quality, session, gaps) {
 function withCtx(st, ctx) {
   const was = !!st.v3;
   st.v3 = !!(ctx && ctx.v3);
+  st.v4 = !!(ctx && ctx.v3 && ctx.v4); // coach v4: the V4 score in the chat (only on top of the v3 chat)
   // round 2: the student moved between the new app (v3) and an older one (v2) mid-chat. The other mode's open question
   // (discovery, a challenge, a skills question, a rewrite waiting to be kept) is dropped; the next question comes from
   // this mode's plan. The conversation so far stays.
@@ -1067,6 +1091,7 @@ async function start(userId, resumeId, { topic, entryId, alt, review } = {}, ctx
   // fix/coach-v3-flow: a fresh chat starts from what tdc already knows (the account and profile fill only empty fields),
   // shows it ("here's what i already have", each item editable) and then asks only for what's missing
   if (st.v3 && typeof st.scoreStart !== "number") st.scoreStart = v3().qualityOf(plainOf(doc), []).score; // feat/coach-v3-ux: "before" on the finish screen
+  if (st.v4 && typeof st.scoreStartV4 !== "number") { const p = plainOf(doc); st.scoreStartV4 = require("../utils/resumeScoreV4").scoreV4(p, { page: pageOfDoc(p) }).score; } // coach v4: "before"
   if (st.v3 && !st.baseline) st.baseline = countsOf(plainOf(doc)); // feat/coach-guide: "what was added" = now minus this
   if (st.v3 && !st.evStarted) { st.evStarted = true; noteWho(st, plainOf(doc)); events().record("started", whoOf(st)); }
   if (st.v3 && !list(session.messages).length && !st.knownShown) {

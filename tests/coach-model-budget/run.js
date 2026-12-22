@@ -58,7 +58,7 @@ const { check, fake, coll, reqS } = h;
   const ix = Usage.schema.indexes();
   check("AiDayUsage: unique user + kind + day", ix.some(([f, o]) => JSON.stringify(f) === '{"user":1,"kind":1,"day":1}' && o && o.unique));
   check("AiDayUsage: TTL on expiresAt", ix.some(([f, o]) => JSON.stringify(f) === '{"expiresAt":1}' && o && o.expireAfterSeconds === 0));
-  check("AiDayUsage kinds: coach, spell", JSON.stringify(Usage.schema.path("kind").enumValues) === '["coach","spell"]');
+  check("AiDayUsage kinds: coach, spell, assist", JSON.stringify(Usage.schema.path("kind").enumValues) === '["coach","spell","assist"]');
   const sx = Spell.schema.indexes();
   check("ResumeSpellCache: unique key, TTL 30 days", sx.some(([f, o]) => JSON.stringify(f) === '{"key":1}' && o && o.unique) && sx.some(([f, o]) => JSON.stringify(f) === '{"at":1}' && o && o.expireAfterSeconds === 30 * 24 * 3600));
   check("ResumeSpellCache keeps the words, never the text", !Spell.schema.path("text") && !!Spell.schema.path("words"));

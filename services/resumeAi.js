@@ -10,8 +10,8 @@ const { numbersIn } = require("./resumeStudio/validator");
 let client = null;
 const ai = () => {
   if (client) return client;
-  const OpenAI = require("openai");
-  client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  // 15 s, at most 1 retry (utils/openaiClient.js, owner 22 Dec)
+  client = require("../utils/openaiClient").openaiClient({ retries: 1 });
   return client;
 };
 const model = () => process.env.OPENAI_MODEL || "gpt-4o-mini";
@@ -50,7 +50,7 @@ async function enhance({ text, context } = {}) {
   const had = numbersIn(original); // a Set
   const added = [...numbersIn(out)].filter((n) => !had.has(n));
   if (added.length) {
-    console.warn(`[resume-ai] enhance added numbers not in the text (${added.join(", ")}): not used`);
+    console.warn(`[resume-ai] enhance added numbers=${added.length}: not used`); // a count only, never the numbers
     // a summary request is an instruction, never something to put on the resume: nothing comes back instead
     return { enhanced: isSummary(context) ? "" : original, unchanged: true, reason: "new_numbers" };
   }
