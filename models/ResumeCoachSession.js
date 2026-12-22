@@ -13,6 +13,8 @@ const resumeCoachSessionSchema = new mongoose.Schema({
   messages: { type: [mongoose.Schema.Types.Mixed], default: [] },
   state: { type: mongoose.Schema.Types.Mixed, default: {} },
   done: { type: Boolean, default: false },
+  // feat/coach-agent: { steps (undo, last 20), turns, failures, working (the entry being described), summary, pending }
+  agent: { type: mongoose.Schema.Types.Mixed, default: undefined },
 }, { timestamps: true, minimize: false });
 
 resumeCoachSessionSchema.index({ user: 1, resume: 1 }, { unique: true });

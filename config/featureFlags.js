@@ -209,6 +209,9 @@ const FLAGS = {
   // chips; services/resumeAssist.js, OPENAI_MODEL_ASSIST, 30 a day per student). Off = no AI buttons; the step flow, the
   // V4 score and the recruiter check stay (they use no AI). A student default; university rules can turn it off.
   resumeCoachV4: { default: false, client: true, grant: { roles: ["student"], label: "Resume coach v4 (AI writing help)" } },
+  // feat/coach-agent (owner, 22 Dec): the AI coach that edits the resume with tools (services/coachAgent). Off for students
+  // (the portal grants accounts or a % rule), on for admins while no Railway value is set (roleOn). Off: the current coach.
+  coachAgent: { default: false, client: true, roleOn: ["admin"], grant: { roles: ["student"], label: "Resume coach agent (AI edits the resume)" } },
   // P3c (under resumeV2): the template studio: the library (approved templates only), gallery, customisation,
   // recommended row, ATS-safe badges, embedded fonts. Off: the five templates, as today.
   resumeTemplatesV2: { default: false, client: true, grant: { roles: ["student"], label: "Resume template studio" } },
@@ -577,6 +580,8 @@ function flagState(flag, user = null) {
   else if (user?.id && universityOff(flag, String(user.id))) { source = "university"; effective = false; }
   else if (studentDefault !== null) { source = "default"; effective = studentDefault; }
   else { source = "railway"; effective = fromRailway; }
+  // feat/coach-agent: a flag on for a role in code (roleOn), only while Railway has no value for it
+  if (!effective && source === "railway" && rail === null && Array.isArray(def.roleOn) && user && def.roleOn.includes(user.role)) { source = "role"; effective = true; }
   // r9: a master switch turns the flag on when nothing above said "off" on purpose (kill switch, the account forced
   // off, the role's default turned off by an admin)
   if (!effective && !killed && forced !== "off" && studentDefault !== false && source !== "university") {
