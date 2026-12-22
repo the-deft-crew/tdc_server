@@ -72,6 +72,9 @@ function dayBudget(kind, envName, fallback) {
 }
 const coachModelBudget = dayBudget("coach", "RATE_LIMIT_RESUME_AI_COACH_DAY_MAX", 40);
 const spellBudget = dayBudget("spell", "RATE_LIMIT_RESUME_SPELL_DAY_MAX", 60);
+// coach v4 "improve with AI" (owner, 22 Dec): 30 calls per student per Karachi day; over it the app says so and the
+// student carries on by hand.  RATE_LIMIT_RESUME_ASSIST_DAY_MAX (default 30)
+const assistBudget = dayBudget("assist", "RATE_LIMIT_RESUME_ASSIST_DAY_MAX", 30);
 
 const envKey = (name, part) => `RATE_LIMIT_${name.toUpperCase()}_${part}`;
 const positive = (raw, fallback) => {
@@ -105,4 +108,4 @@ function perUser(name) {
   });
 }
 
-module.exports = { perUser, settings, LIMITS, coachModelBudget, spellBudget, dayBudget, karachiDay };
+module.exports = { perUser, settings, LIMITS, coachModelBudget, spellBudget, assistBudget, dayBudget, karachiDay };

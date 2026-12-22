@@ -1,14 +1,10 @@
 // services/resumeIntelligenceService.js
-const OpenAI = require('openai');
 
 let openai;
 function getOpenAI() {
   if (!openai) {
-    openai = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY,
-      timeout: 45000,
-      maxRetries: 2
-    });
+    // a long JSON answer: 30 s, at most 1 retry (utils/openaiClient.js, OPENAI_TIMEOUT_LONG_MS; owner 22 Dec)
+    openai = require('../utils/openaiClient').openaiClient({ retries: 1, long: true });
   }
   return openai;
 }
@@ -18,80 +14,19 @@ function getOpenAI() {
  * @param {Object} parsedData 
  * @returns {Promise<Object>} optimizedResumeJSON
  */
-// fallback results (no key / service error), told apart from a real answer without changing their shape
-const FALLBACKS = new WeakSet();
-const fallback = (obj) => { FALLBACKS.add(obj); return obj; };
+// owner, 22 Dec: no key or a failed call is "not available". There are no made-up scores (the old 50s / 40s), no "MAYBE"
+// verdicts and no improvement plan: the routes keep the resume's own values and say the AI couldn't help.
+const NOT_AVAILABLE = 'not_available';
+const notAvailable = () => ({ scoreStatus: NOT_AVAILABLE, aiAvailable: false });
+const isNotAvailable = (r) => !!(r && r.scoreStatus === NOT_AVAILABLE);
 
 async function optimizeLegacy(parsedData) {
   try {
     console.log('🧠 Master AI Resume Intelligence Engine: Running pipeline...');
     
     if (!process.env.OPENAI_API_KEY) {
-      console.log('⚠️ [Resume Intelligence] OpenAI API Key missing. Skipping optimization.');
-      return fallback({
-        ...parsedData,
-        careerLevel: 'Mid Level',
-        industry: 'General',
-        targetRole: parsedData.professionalSummary?.title || 'Professional',
-        professionalBrand: 'Professional Branding Draft',
-        personalBranding: {
-          professionalHeadline: parsedData.professionalSummary?.title || 'Professional',
-          personalBrandStatement: '',
-          coreValueProposition: '',
-          professionalIdentity: ''
-        },
-        careerHighlights: [],
-        coreCompetencies: [],
-        atsKeywords: [],
-        missingKeywords: [],
-        keywordMatchPercentage: 50,
-        resumeScores: {
-          atsScore: 50,
-          recruiterScore: 50,
-          contentQuality: 50,
-          keywordStrength: 50,
-          formattingScore: 50,
-          impactScore: 50,
-          overallHiringScore: 50
-        },
-        hrScorecard: {
-          professionalSummaryScore: 5,
-          experienceScore: 15,
-          projectsScore: 8,
-          educationScore: 5,
-          skillsScore: 5,
-          achievementsScore: 5,
-          atsScore: 5,
-          formattingScore: 3,
-          professionalBrandingScore: 2,
-          overallScore: 50
-        },
-        hiringDecision: {
-          hrShortlist: { status: 'MAYBE', reason: 'Basic profile review required.' },
-          hiringManagerInterview: { status: 'MAYBE', reason: 'Needs portfolio and technical screening.' },
-          departmentHeadApprove: { status: 'MAYBE', reason: 'Requires team fit evaluation.' }
-        },
-        industryBenchmarking: {
-          percentileRank: 'Average',
-          rankExplanation: 'Standard profile matching minimum criteria.'
-        },
-        prioritizedImprovementPlan: [
-          {
-            priority: 'High',
-            recommendation: 'Add OpenAI API Key to environmental configuration.',
-            why: 'To enable full AI resume optimization and scoring pipelines.',
-            impact: { business: 'Medium', hr: 'High', ats: 'High', hiring: 'High' }
-          }
-        ],
-        missingSkills: [],
-        strengths: [],
-        weaknesses: [],
-        optimizedSummary: parsedData.professionalSummary?.summary || '',
-        optimizedExperience: parsedData.workExperience || [],
-        optimizedProjects: parsedData.projects || [],
-        optimizedSkills: parsedData.skills || [],
-        hrRecommendations: ['Add OpenAI API key to unlock full AI enhancement.']
-      });
+      console.log('[resume-intelligence] no AI key: not available');
+      return notAvailable();
     }
 
     const client = getOpenAI();
@@ -259,72 +194,8 @@ Provide the response in the exact JSON format defined below (do not wrap in mark
     return optimizedResult;
 
   } catch (error) {
-    console.error('❌ Master AI Resume Intelligence Engine error:', error);
-    // Return graceful fallback matching schema
-    return fallback({
-      ...parsedData,
-      careerLevel: 'Mid Level',
-      industry: 'General',
-      targetRole: parsedData.professionalSummary?.title || 'Professional',
-      professionalBrand: 'Professional Branding Draft',
-      personalBranding: {
-        professionalHeadline: parsedData.professionalSummary?.title || 'Professional',
-        personalBrandStatement: '',
-        coreValueProposition: '',
-        professionalIdentity: ''
-      },
-      careerHighlights: [],
-      coreCompetencies: [],
-      atsKeywords: [],
-      missingKeywords: [],
-      keywordMatchPercentage: 40,
-      resumeScores: {
-        atsScore: 40,
-        recruiterScore: 40,
-        contentQuality: 40,
-        keywordStrength: 40,
-        formattingScore: 40,
-        impactScore: 40,
-        overallHiringScore: 40
-      },
-      hrScorecard: {
-        professionalSummaryScore: 4,
-        experienceScore: 12,
-        projectsScore: 6,
-        educationScore: 4,
-        skillsScore: 4,
-        achievementsScore: 4,
-        atsScore: 4,
-        formattingScore: 2,
-        professionalBrandingScore: 1,
-        overallScore: 40
-      },
-      hiringDecision: {
-        hrShortlist: { status: 'MAYBE', reason: 'Error parsing profile.' },
-        hiringManagerInterview: { status: 'MAYBE', reason: 'Error parsing profile.' },
-        departmentHeadApprove: { status: 'MAYBE', reason: 'Error parsing profile.' }
-      },
-      industryBenchmarking: {
-        percentileRank: 'Average',
-        rankExplanation: 'Standard profile fallback due to service error.'
-      },
-      prioritizedImprovementPlan: [
-        {
-          priority: 'High',
-          recommendation: 'Fix system service error: ' + error.message,
-          why: 'To enable full AI resume optimization and scoring pipelines.',
-          impact: { business: 'Medium', hr: 'High', ats: 'High', hiring: 'High' }
-        }
-      ],
-      missingSkills: [],
-      strengths: [],
-      weaknesses: [],
-      optimizedSummary: parsedData.professionalSummary?.summary || '',
-      optimizedExperience: parsedData.workExperience || [],
-      optimizedProjects: parsedData.projects || [],
-      optimizedSkills: parsedData.skills || [],
-      hrRecommendations: [`Failed to run AI enhancement: ${error.message}`]
-    });
+    console.error('[resume-intelligence] AI unavailable:', (error && error.name) || 'Error'); // the type only
+    return notAvailable();
   }
 }
 
@@ -334,25 +205,15 @@ const VERDICT_KEYS = ['hiringDecision', 'hrScorecard', 'industryBenchmarking'];
 
 /**
  * @param parsedData the parsed resume
- * @param options.honest (FLAG_RESUME_STUDIO_V2) without an answer from the model, scores are null with
- *   scoreStatus "insufficient_information" instead of made-up 50s / 40s. The verdict keys stay in the
- *   result (the routes merge and save them, schema unchanged) and withoutVerdicts() hides them from the
- *   student's replies. Off: exactly the old result.
+ * @returns the model's answer with scoreStatus "ai_estimate", or { scoreStatus: "not_available", aiAvailable: false }
+ *   when there is no key or the call failed: never made-up scores or verdicts (owner, 22 Dec). options.honest is still
+ *   accepted from the callers and changes nothing now. The verdict keys of a real answer stay in the result (the routes
+ *   merge and save them, schema unchanged) and withoutVerdicts() hides them from students.
  */
-async function optimizeParsedResume(parsedData, options = {}) {
+async function optimizeParsedResume(parsedData, options = {}) { // eslint-disable-line no-unused-vars
   const result = await optimizeLegacy(parsedData);
-  if (!options.honest || !result || typeof result !== 'object') return result;
-  const out = { ...result };
-  if (FALLBACKS.has(result)) {
-    out.scoreStatus = 'insufficient_information';
-    out.keywordMatchPercentage = null;
-    out.resumeScores = { atsScore: null, recruiterScore: null, contentQuality: null, keywordStrength: null, formattingScore: null, impactScore: null, overallHiringScore: null };
-    out.prioritizedImprovementPlan = [];
-    out.hrRecommendations = [];
-  } else {
-    out.scoreStatus = 'ai_estimate';
-  }
-  return out;
+  if (!result || typeof result !== 'object' || isNotAvailable(result)) return notAvailable();
+  return { ...result, scoreStatus: 'ai_estimate' };
 }
 
 // deep copy of a reply without the verdict keys (and percentileRank wherever it appears)
@@ -370,5 +231,6 @@ function withoutVerdicts(body) {
 module.exports = {
   optimizeParsedResume,
   withoutVerdicts,
+  isNotAvailable,
   VERDICT_KEYS
 };

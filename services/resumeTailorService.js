@@ -13,7 +13,6 @@
 // Saves the result as a new Resume document (version draft).
 // ============================================================
 
-const OpenAI = require('openai');
 const Resume = require('../models/Resume');
 const User   = require('../models/User');
 const Job    = require('../models/Job');
@@ -26,11 +25,8 @@ const { checkText, corpusOf } = require('./resumeStudio/validator');
 let openai;
 function getOpenAI() {
   if (!openai) {
-    openai = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY,
-      timeout: 45000,
-      maxRetries: 2
-    });
+    // a long JSON answer: 30 s, at most 1 retry (was 45 s and 2 retries; utils/openaiClient.js, OPENAI_TIMEOUT_LONG_MS)
+    openai = require('../utils/openaiClient').openaiClient({ retries: 1, long: true });
   }
   return openai;
 }

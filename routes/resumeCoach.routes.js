@@ -44,7 +44,10 @@ const COACH = [auth, gate("resumeV2", "resumeCoach")];
 const V3_CLIENT = "coach-v3";
 const v3Client = (req) => String(req.get("x-resume-client") || "").toLowerCase().split(/[\s,]+/).includes(V3_CLIENT);
 const v3For = (req) => v3Client(req) && on("resumeCoachV3", req);
-const ctxOf = (req) => ({ v3: v3For(req) });
+// coach v4: the new app also says coach-v4; its chat replies carry the V4 score, labels and recruiter check (no AI, no
+// flag: the score is the same one every screen of that app shows)
+const v4Client = (req) => String(req.get("x-resume-client") || "").toLowerCase().split(/[\s,]+/).includes("coach-v4");
+const ctxOf = (req) => ({ v3: v3For(req), v4: v4Client(req) });
 
 router.post("/coach", ...COACH, limit, handle(async (req, res) => res.json({ success: true, data: await coach.coach(req.body || {}) })));
 router.post("/check", ...COACH, limit, handle(async (req, res) => {
@@ -99,6 +102,61 @@ router.get("/quality/:resumeId", auth, gate("resumeV2", "resumeCoach", "resumeCo
   await Resume.updateOne({ _id: doc._id, user: req.userId }, { $set: { quality: require("../services/resumeChatV3").storedQuality(q) } });
   res.json({ success: true, data: { ...q, spelling } });
 }));
+
+// coach v4 (flag resumeCoachV4): "improve with AI" in the builder (services/resumeAssist.js). One call counts once
+// against the student's day (assistBudget, RATE_LIMIT_RESUME_ASSIST_DAY_MAX, default 30) and the hourly resume_ai.
+//   POST /assist/bullets { notes, section, title, role, exclude[] } → { options: [3], placeholders }
+//   POST /assist/summary { resumeId, role? }                        → { options: [2] }
+//   POST /assist/skills  { resumeId, role? }                        → { suggestions, ai } (the role kit even without AI)
+// The AI down, slow or over the day's cap: a friendly message (503 AI_UNAVAILABLE / 429 AI_DAILY_LIMIT) and the
+// student carries on by hand. Logs: counts and error types only.
+const assist = require("../services/resumeAssist");
+const ASSIST = [auth, gate("resumeV2", "resumeCoach", "resumeCoachV4"), limit];
+const AI_DOWN = "AI help isn't available right now. You can keep writing yourself and try again in a minute.";
+const AI_DAY = "you've used today's AI suggestions. they come back tomorrow; you can keep writing yourself.";
+const keySet = () => !!String(process.env.OPENAI_API_KEY || "").trim();
+const takeAssist = (req) => require("../utils/userRateLimit").assistBudget.take(String(req.userId));
+const assistRun = (kind, fn) => async (req, res) => {
+  try {
+    if (!keySet()) return fail(res, 503, "AI_UNAVAILABLE", AI_DOWN);
+    if (!(await takeAssist(req))) return fail(res, 429, "AI_DAILY_LIMIT", AI_DAY);
+    res.json({ success: true, data: await fn(req) });
+  } catch (e) {
+    if (e instanceof assist.AssistError) return fail(res, e.status, e.code, e.message);
+    console.warn(`[resume-assist] ${kind} failed=1 type=${(e && e.name) || "Error"}`);
+    return fail(res, 503, "AI_UNAVAILABLE", AI_DOWN);
+  }
+};
+const ownResume = async (req) => {
+  const id = req.body?.resumeId;
+  if (!isId(id)) throw new assist.AssistError(400, "BAD_ID", "resumeId required");
+  const doc = await require("../models/Resume").findOne({ _id: id, user: req.userId }).lean();
+  if (!doc) throw new assist.AssistError(404, "NOT_FOUND", "resume not found");
+  return doc;
+};
+const SECTIONS = ["experience", "projects", "activities"];
+router.post("/assist/bullets", ...ASSIST, assistRun("bullets", async (req) => {
+  const b = req.body || {};
+  return assist.bullets({ notes: b.notes, section: SECTIONS.includes(b.section) ? b.section : "experience", title: b.title, role: b.role, exclude: Array.isArray(b.exclude) ? b.exclude : [] });
+}));
+router.post("/assist/summary", ...ASSIST, assistRun("summary", async (req) => assist.summary({ resume: await ownResume(req), role: req.body?.role })));
+// skills: the role kit needs no AI, so the chips come back even when the AI can't help (ai: false + message)
+router.post("/assist/skills", ...ASSIST, async (req, res) => {
+  try {
+    const resume = await ownResume(req);
+    const role = req.body?.role;
+    if (!keySet() || !(await takeAssist(req))) {
+      const kitOnly = await assist.skills({ resume, role, noAi: true });
+      return res.json({ success: true, data: { ...kitOnly, ai: false, message: keySet() ? AI_DAY : AI_DOWN } });
+    }
+    const out = await assist.skills({ resume, role });
+    res.json({ success: true, data: out.ai ? out : { ...out, message: AI_DOWN } });
+  } catch (e) {
+    if (e instanceof assist.AssistError) return fail(res, e.status, e.code, e.message);
+    console.warn(`[resume-assist] skills failed=1 type=${(e && e.name) || "Error"}`);
+    return fail(res, 503, "AI_UNAVAILABLE", AI_DOWN);
+  }
+});
 
 const audio = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } }).single("audio");
 router.post("/transcribe", auth, gate("resumeV2", "resumeSpeak"), limit, (req, res, next) => audio(req, res, (err) => (err ? fail(res, 413, "TOO_LONG", "keep it under a minute.") : next())), handle(async (req, res) => {

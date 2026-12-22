@@ -15,8 +15,8 @@ const { contentOf } = require("./resumeFeedback");
 let client = null;
 const ai = () => {
   if (client) return client;
-  const OpenAI = require("openai");
-  client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  // 15 s, at most 1 retry (utils/openaiClient.js, owner 22 Dec)
+  client = require("../utils/openaiClient").openaiClient({ retries: 1 });
   return client;
 };
 const model = () => process.env.OPENAI_MODEL || "gpt-4o-mini";

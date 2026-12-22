@@ -17,8 +17,9 @@ const { SYNONYM_MAP } = require("../utils/skillNormalizer");
 let client = null;
 const ai = () => {
   if (client) return client;
-  const OpenAI = require("openai");
-  client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  // 15 s and no SDK retry: askJson retries once by itself, so 1 retry in total (utils/openaiClient.js, owner 22 Dec).
+  // resumeFeedback asks through askJson, so it gets the same.
+  client = require("../utils/openaiClient").openaiClient({ retries: 0 });
   return client;
 };
 const model = () => process.env.OPENAI_MODEL || "gpt-4o-mini";

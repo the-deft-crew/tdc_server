@@ -2,12 +2,14 @@ const express = require('express');
 const router = express.Router();
 
 // Resume Studio (FLAG_RESUME_STUDIO_V2) students don't see simulated hiring verdicts, HR scorecards or
-// percentile ranks in any /api/resume reply, and get "insufficient information" instead of made-up scores
-// when the AI didn't answer. Flag off: replies unchanged.
+// percentile ranks in any /api/resume reply; neither does the coach v4 app. Without an AI answer nobody gets made-up
+// scores any more: the AI review is "not available" (services/resumeIntelligenceService.js, owner 22 Dec).
 const studioOn = (req) => !req.isGuest && !!req.userId && flagEnabled('resumeStudioV2', { id: String(req.userId), role: req.user?.role });
 router.use((req, res, next) => {
   const json = res.json.bind(res);
-  res.json = (body) => json(studioOn(req) && body && typeof body === 'object' ? withoutVerdicts(body) : body);
+  // coach v4 (owner, 22 Dec): the new app (X-Resume-Client has coach-v4) never gets AI hiring verdicts or percentiles
+  const v4App = String(req.get('x-resume-client') || '').toLowerCase().split(/[\s,]+/).includes('coach-v4');
+  res.json = (body) => json((studioOn(req) || v4App) && body && typeof body === 'object' ? withoutVerdicts(body) : body);
   next();
 });
 const Resume = require('../models/Resume');
@@ -33,6 +35,8 @@ function cleanGateSettings(st) {
   if (!st || typeof st !== 'object') return st;
   if (st.gate !== undefined && st.gate !== true) delete st.gate;
   if (st.waived !== undefined) st.waived = Array.isArray(st.waived) ? [...new Set(st.waived.filter((k) => WAIVABLE.includes(k)))] : [];
+  // coach v4: the builder step to reopen at (a step key, nothing else)
+  if (st.lastStep !== undefined && !(typeof st.lastStep === 'string' && /^[a-z]{2,20}$/.test(st.lastStep))) delete st.lastStep;
   return st;
 }
 // skills: a group the app doesn't know becomes ungrouped (never a failed save); no level unless the student gave one
@@ -1552,6 +1556,10 @@ router.post('/:id/ai-optimize', auth, rejectGuest, aiReady, async (req, res) => 
     // Run the Master AI Resume Intelligence Engine
     const { optimizeParsedResume } = require('../services/resumeIntelligenceService');
     const optimizedData = await optimizeParsedResume(resumeForAI, { honest: studioOn(req) });
+    // owner, 22 Dec: the AI down is "not available": nothing saved, no made-up scores or verdicts
+    if (require('../services/resumeIntelligenceService').isNotAvailable(optimizedData)) {
+      return res.status(503).json({ success: false, code: 'AI_UNAVAILABLE', scoreStatus: 'not_available', message: 'AI review isn\'t available right now. Your resume is unchanged; try again later.' });
+    }
 
     // Update resume with AI-optimized content
     resume.careerLevel = optimizedData.careerLevel || resume.careerLevel;
@@ -1684,7 +1692,8 @@ router.get('/:id/ai-pdf', auth, aiReady, async (req, res) => {
 
       const { optimizeParsedResume } = require('../services/resumeIntelligenceService');
       const optimizedData = await optimizeParsedResume(resumeForAI, { honest: studioOn(req) });
-
+      // owner, 22 Dec: the AI down → the PDF uses the resume as it is (nothing overwritten or saved)
+      if (!require('../services/resumeIntelligenceService').isNotAvailable(optimizedData)) {
       // Update resume with AI-optimized content
       resume.optimizedSummary = optimizedData.optimizedSummary || resume.professionalSummary?.summary;
       resume.optimizedExperience = optimizedData.optimizedExperience || resume.workExperience;
@@ -1695,6 +1704,7 @@ router.get('/:id/ai-pdf', auth, aiReady, async (req, res) => {
 
       await resume.save();
       console.log('✅ AI optimizations applied and saved');
+      }
     }
 
     // Track download

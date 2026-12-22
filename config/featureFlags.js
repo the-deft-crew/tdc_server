@@ -205,6 +205,10 @@ const FLAGS = {
   // list, the summary last, and resumeQualityV3 with recruiter flags (V2 stays for older apps). Off until the server
   // and app branches are both merged (owner, 13 Dec).
   resumeCoachV3: { default: false, client: true, grant: { roles: ["student"], label: "Resume coach v3" } },
+  // resume coach v4 (under resumeV2 + resumeCoach): "improve with AI" in the builder (3 line options, 2 summaries, skill
+  // chips; services/resumeAssist.js, OPENAI_MODEL_ASSIST, 30 a day per student). Off = no AI buttons; the step flow, the
+  // V4 score and the recruiter check stay (they use no AI). A student default; university rules can turn it off.
+  resumeCoachV4: { default: false, client: true, grant: { roles: ["student"], label: "Resume coach v4 (AI writing help)" } },
   // P3c (under resumeV2): the template studio: the library (approved templates only), gallery, customisation,
   // recommended row, ATS-safe badges, embedded fonts. Off: the five templates, as today.
   resumeTemplatesV2: { default: false, client: true, grant: { roles: ["student"], label: "Resume template studio" } },
@@ -448,7 +452,7 @@ const forcedOffCounts = () => Object.fromEntries(Object.keys(FLAGS).filter((k) =
 const EVENT_CREATOR = ["eventCreatorV1", "eventTeamV1", "eventPaidV1"];
 const STORE_CONNECT = ["storeConnectV1", "storeConnectWooPlugin"];
 const ROLE_DEFAULTS = {
-  student: ["resumeStudioV2", "careerRatings", "loyaltyV2", "careerTimeline", "careerMatching", "surplusBoxes", "launchV2", "launchLinks", "metaSheetEarlyV1", "resumeCoachV3", "ambassadorPopupV1", "eventPaidV1", ...PUSH_DEFAULTS.student],
+  student: ["resumeStudioV2", "careerRatings", "loyaltyV2", "careerTimeline", "careerMatching", "surplusBoxes", "launchV2", "launchLinks", "metaSheetEarlyV1", "resumeCoachV3", "resumeCoachV4", "ambassadorPopupV1", "eventPaidV1", ...PUSH_DEFAULTS.student],
   brand: ["loyaltyV2", "surplusBoxes", ...EVENT_CREATOR, ...STORE_CONNECT, ...PUSH_DEFAULTS.brand],
   employee: ["careerTimeline", "careerMatching", "careerRatings", "employerFirstHireFree", ...EVENT_CREATOR],
   organizer: [...EVENT_CREATOR],
