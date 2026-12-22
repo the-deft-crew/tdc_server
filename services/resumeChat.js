@@ -74,7 +74,7 @@ const fold = (t) => latinDigits(t).toLowerCase().replace(/[^\p{L}\p{N}@.+#-]+/gu
 async function triage(text, question) {
   const looksEnglish = !URDU_SCRIPT.test(text) && !ROMAN_URDU.test(text);
   try {
-    const out = await askJson("You read one chat answer a student gave to a resume question. Say what kind it is: \"answer\" (it answers or partly answers), \"question\" (they ask for help or an example), \"offtopic\" (unrelated to the question or to their resume), \"abusive\". Give the language (\"en\", \"ur\" for Urdu script, \"roman_ur\" for Urdu in Latin letters, or \"mixed\"). Translate it faithfully into plain English: keep every name, number and detail exactly, add nothing. Then say which resume section the answer belongs to, judged by what it describes, NOT by the question (a project described at a certificate question is a project): one of education, experience, internship, project, certificate, activity, volunteering, award, skill, language, summary, not_resume, unclear. A certificate is a course or certificate they completed; something they built or made is a project; paid or unpaid work for someone is experience or internship. If the answer has several pieces for different sections, give one item per piece with its English words.",
+    const out = await askJson("You read one chat answer a student gave to a resume question. Say what kind it is: \"answer\" (it answers or partly answers), \"question\" (they ask for help or an example), \"offtopic\" (unrelated to the question or to their resume), \"abusive\". Give the language (\"en\", \"ur\" for Urdu script, \"sd\" for Sindhi (Arabic script), \"roman_ur\" for Urdu in Latin letters, or \"mixed\"). Urdu, Sindhi and Roman Urdu answers are normal answers. Translate it faithfully into plain English: keep every name, number and detail exactly, add nothing. Then say which resume section the answer belongs to, judged by what it describes, NOT by the question (a project described at a certificate question is a project): one of education, experience, internship, project, certificate, activity, volunteering, award, skill, language, summary, not_resume, unclear. A certificate is a course or certificate they completed; something they built or made is a project; paid or unpaid work for someone is experience or internship. If the answer has several pieces for different sections, give one item per piece with its English words.",
       { question, answer: text, format: { kind: "answer", language: "en", english: "...", sections: [{ section: "project", text: "..." }] } }, 500, { route: "triage" });
     const kind = ["answer", "question", "offtopic", "abusive"].includes(out.kind) ? out.kind : "answer";
     const english = str(out.english, MAX_ANSWER) || (looksEnglish ? text : "");
@@ -1532,7 +1532,9 @@ async function sayTurn(userId, resumeId, raw, ctx = {}) {
     if (st.v3 && st.topic === "experience" && st.phase === "entry" && info && info !== "experience" && JOB_WORDS.test(tri.english || original)) info = null;
     if (st.v3 && st.track === "fresher" && st.topic === "experience" && st.phase === "entry" && !st.entryId && !SKIP_RE.test(original) && tri.kind === "answer" && !info && !JOB_WORDS.test(tri.english || original)) info = "projects";
     const offPlan = info && (tri.kind === "offtopic" || (ENTRY[st.topic] && st.phase === "entry") || st.topic === "contact" || st.topic === "target" || (st.topic === "education" && (st.phase !== "study" || !EDU_WORDS.test(tri.english || original))));
-    if (tri.kind === "abusive") repeat("let's keep it friendly so i can help with your resume.");
+    // fix/coach-input: the AI is down and the answer isn't English: nothing is saved, the student is asked to retry
+    if (tri.aiDown && !tri.english && !SKIP_RE.test(original)) repeat(require("../utils/resumeEnglish").NOT_ENGLISH_MESSAGE + ".");
+    else if (tri.kind === "abusive") repeat("let's keep it friendly so i can help with your resume.");
     else if (cls && cls.section === "unclear") askWhich(st, tri.english || original, original, cls, question, out);
     else if (cls && cls.section && cls.confidence === "medium") confirmSort(st, tri.english || original, original, cls, question, out);
     else if (cls && cls.section) { await moveAnswer(st, doc, cls.section, tri.english || original, original, out, sectionOfTopic(st.topic)); await saveParts(st, doc, cls.parts, original, out); }
@@ -1540,7 +1542,7 @@ async function sayTurn(userId, resumeId, raw, ctx = {}) {
     else if (tri.kind === "offtopic") repeat(st.v3 ? "that's not something i can help with here, but i'd love to help with your resume." : "i can only help with your resume here.");
     else if (tri.kind === "question" && st.v3 && st.topic && !["finish", "done"].includes(st.topic)) await answerQuestion(st, doc, original, question, out, userId);
     else if (tri.kind === "question") repeat(`good question. here's an example: ${exampleFor(st)}.`);
-    else if (!tri.english && !SKIP_RE.test(original)) repeat("i couldn't read that. could you say it again, in English or Roman Urdu?");
+    else if (!tri.english && !SKIP_RE.test(original)) repeat("i couldn't read that. could you say it again? English, Urdu, Sindhi or Roman Urdu are all fine.");
     else if (st.topic === "alt") {
       const section = (ALT_SECTION.find(([re]) => re.test(tri.english)) || [null, "projects"])[1];
       Object.assign(st, { topic: section, phase: "entry", facts: {}, originals: [], tries: 0, asked: 1 });
@@ -1569,7 +1571,10 @@ async function sayTurn(userId, resumeId, raw, ctx = {}) {
 // feat/coach-guide: the AI failed twice (logged, counted): nothing is saved, the answer is kept for "try again"
 async function busyReply(doc, session, st, plain, original, me, userId) {
   const now = new Date();
-  const msg = { from: "tdc", text: "our AI is busy right now. i saved your answer: tap \"try again\" in a minute.", at: now };
+  // fix/coach-input: an answer that isn't English can't be saved without the AI (the resume is always English)
+  const english = require("../utils/resumeEnglish");
+  const notEn = english.nonLatin(original) || english.romanUrdu(original);
+  const msg = { from: "tdc", text: notEn ? `our AI is busy right now. ${english.NOT_ENGLISH_MESSAGE} in a minute (tap "try again": your answer is kept).` : "our AI is busy right now. i saved your answer: tap \"try again\" in a minute.", at: now };
   st.pendingAnswer = original;
   st.chipsNow = ["try again"];
   session.messages = [...list(session.messages), me, msg].slice(-300);

@@ -66,6 +66,7 @@ const handle = (fn) => async (req, res) => {
       const { code, message, ...extra } = err;
       return fail(req, res, STATUS[code] || 422, code, message, extra);
     }
+    if (err && err.code === "NOT_ENGLISH") return fail(req, res, 422, err.code, err.message); // fix/coach-input: the English guard
     console.error("[career-resume]", err?.message);
     return fail(req, res, 500, "SERVER_ERROR", "Something went wrong");
   }

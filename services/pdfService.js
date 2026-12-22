@@ -70,7 +70,9 @@ const shownUrl = (u) => fullUrl(u).replace(/^https?:\/\/(www\.)?/i, '').replace(
  * @param {Stream} res - Express response object
  */
 function generateResumePDF(resume, res) {
-  resume = require('../utils/resumeRender').withoutDrafts(resume && typeof resume.toObject === 'function' ? resume.toObject() : resume); // feat/coach-guide: drafts with no line stay off the PDF
+  const asStored = resume && typeof resume.toObject === 'function' ? resume.toObject() : resume;
+  // feat/coach-guide: drafts with no line stay off the PDF; fix/coach-input: so does every line that isn't English
+  resume = require('../utils/resumeRender').withoutDrafts(asStored);
   const {
     personalInfo,
     professionalSummary,
@@ -91,7 +93,7 @@ function generateResumePDF(resume, res) {
   });
 
   enableUrdu(doc);
-  if (urdu.pdfStatus(resume).urdu === 'not_included' && res && typeof res.setHeader === 'function' && !res.headersSent) {
+  if (urdu.pdfStatus(asStored || {}).urdu === 'not_included' && res && typeof res.setHeader === 'function' && !res.headersSent) {
     res.setHeader('X-Resume-Warning', 'urdu-not-included');
   }
   doc.pipe(res);

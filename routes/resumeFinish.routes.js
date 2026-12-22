@@ -23,6 +23,7 @@ const gate = (...names) => (req, res, next) => {
 };
 const handle = (fn) => async (req, res) => {
   try { await fn(req, res); } catch (e) {
+    if (e && e.code === "NOT_ENGLISH") return fail(res, 422, e.code, e.message); // fix/coach-input: the English guard
     console.error("[resume-finish]", e.message);
     return fail(res, 500, "SERVER_ERROR", "something went wrong. try again in a moment.");
   }

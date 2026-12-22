@@ -399,13 +399,24 @@ function autofix(resume = {}) {
 }
 
 // ---------- speak mode (flag resumeSpeak) ----------
-async function transcribe(buffer, mime = "audio/m4a") {
-  if (!buffer?.length) throw new CoachError(400, "NO_AUDIO", "nothing was recorded. hold the button and talk.");
+// coach input (22 Dec): lang is the app's chip (en / ur / sd). With it the model gets that language and a short prompt
+// in that script, so spoken Urdu comes back in Urdu letters (with no language it often guessed Hindi and wrote
+// Devanagari). If Hindi letters still come back for ur / sd, they are turned into Urdu / Sindhi letters. Without lang
+// (older apps) the model detects the language, as before. The audio and the text are never stored or logged.
+async function transcribe(buffer, mime = "audio/m4a", lang = null) {
+  if (!buffer?.length) throw new CoachError(400, "NO_AUDIO", "nothing was recorded. tap the mic and talk.");
+  const vs = require("../utils/voiceScript");
+  const language = vs.langOf(lang);
   const { toFile } = require("openai");
   const file = await toFile(buffer, /wav/.test(mime) ? "answer.wav" : /webm/.test(mime) ? "answer.webm" : "answer.m4a", { type: mime });
-  // resume full fix: no fixed language: the model detects English, Urdu or Roman Urdu; the chat translates before using it
-  const r = await ai().audio.transcriptions.create({ file, model: process.env.OPENAI_TRANSCRIBE_MODEL || "whisper-1" });
-  return { text: str(r?.text, 2000) };
+  const params = { file, model: process.env.OPENAI_TRANSCRIBE_MODEL || "whisper-1", ...(language ? { language, prompt: vs.PROMPTS[language] } : {}) };
+  const r = await ai().audio.transcriptions.create(params, { timeout: 20000, maxRetries: 0 });
+  let text = str(r?.text, 2000);
+  const fixed = (language === "ur" || language === "sd") && vs.hasDevanagari(text);
+  if (fixed) text = vs.toArabicScript(text, language);
+  // the text sometimes is just the prompt sentence back (silence): treat that as nothing heard
+  if (language && text === vs.PROMPTS[language]) text = "";
+  return { text, lang: language, ...(fixed ? { converted: true } : {}) };
 }
 
 module.exports = { coach, check, autofix, transcribe, softSkills, CoachError, VERBS, askJson, guard, corpusOf, rewriteV3, summaryV3, probeV3, spelling, coachModel, REWRITE_PROMPT, SUMMARY_V3_PROMPT, PROBE_PROMPT, _setClient: (c) => { client = c; }, _spellCache: spellCache };

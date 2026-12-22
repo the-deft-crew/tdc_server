@@ -75,6 +75,9 @@ const spellBudget = dayBudget("spell", "RATE_LIMIT_RESUME_SPELL_DAY_MAX", 60);
 // coach v4 "improve with AI" (owner, 22 Dec): 30 calls per student per Karachi day; over it the app says so and the
 // student carries on by hand.  RATE_LIMIT_RESUME_ASSIST_DAY_MAX (default 30)
 const assistBudget = dayBudget("assist", "RATE_LIMIT_RESUME_ASSIST_DAY_MAX", 30);
+// coach input (owner, 22 Dec): voice answers turned into text, their own cap so talking never uses up the AI writing
+// help. RATE_LIMIT_TRANSCRIBE_DAY_MAX (default 40)
+const transcribeBudget = dayBudget("transcribe", "RATE_LIMIT_TRANSCRIBE_DAY_MAX", 40);
 
 const envKey = (name, part) => `RATE_LIMIT_${name.toUpperCase()}_${part}`;
 const positive = (raw, fallback) => {
@@ -108,4 +111,4 @@ function perUser(name) {
   });
 }
 
-module.exports = { perUser, settings, LIMITS, coachModelBudget, spellBudget, assistBudget, dayBudget, karachiDay };
+module.exports = { perUser, settings, LIMITS, coachModelBudget, spellBudget, assistBudget, transcribeBudget, dayBudget, karachiDay };

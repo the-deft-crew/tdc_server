@@ -26,6 +26,7 @@ const { kitFor } = require('./roleKits');
 const { nonsenseMetric } = require('./plausibility');
 const { misplacedOf } = require('./sectionCheck');
 const { duplicatesOf, lowercaseName } = require('./entryMatch');
+const { notEnglish, sectionLabel, NOT_ENGLISH_TEXT } = require('./resumeEnglish'); // fix/coach-input: the resume is English
 
 const str = (v) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim());
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -298,6 +299,12 @@ function scoreV4(resume, opts) {
   const sWords = WORD(summary);
   const repeats = summary && jobs.concat(entriesOf(r.projects, 'bullets', (p) => str(p.name))).some((e) => e.lines.some((l) => { const w = WORD(l); return w.length >= 5 && w.filter((x) => sWords.indexOf(x) >= 0).length / w.length >= 0.8; }));
   if (repeats) polish.push({ code: 'summary_repeat', max: 84, text: 'rewrite your summary: it repeats your experience lines', stepKey: 'summary' });
+  // fix/coach-input: a line still in Urdu / Sindhi script or Roman Urdu never counts as final (and isn't printed)
+  const foreign = notEnglish(r);
+  if (foreign.length) {
+    const f0 = foreign[0];
+    polish.push({ code: 'not_english', max: 79, text: sectionLabel(f0.field) + ': ' + NOT_ENGLISH_TEXT + (foreign.length > 1 ? ' (' + foreign.length + ' lines)' : ''), stepKey: STEP_OF_FIELD[f0.field] || (f0.field === 'professionalSummary' ? 'summary' : 'review'), field: f0.field, entryId: f0.entryId || null, notEnglish: true });
+  }
   const capsOf = {};
   polish.forEach((p) => { if (!(p.code in capsOf) || p.max < capsOf[p.code].max) capsOf[p.code] = p; });
   Object.keys(capsOf).forEach((k) => cap(k, capsOf[k].max, capsOf[k].text, capsOf[k].stepKey));
@@ -338,7 +345,7 @@ function recruiterCheck(resume, opts, report) {
   const nothingEmpty = !s.empty.length;
   let key = s.score >= 70 ? 'shortlisted' : s.score >= 40 ? 'maybe' : 'rejected';
   // coach polish: a duplicate, a job with no start date, a one-line entry, names in small letters, a repeated summary
-  const POLISH_REASON = { duplicate: 'the same entry appears twice', start_date: 'a job has no start date', one_line: 'an entry is only one plain line', name_case: 'names are written in small letters', summary_repeat: 'the summary repeats your experience' };
+  const POLISH_REASON = { duplicate: 'the same entry appears twice', start_date: 'a job has no start date', one_line: 'an entry is only one plain line', name_case: 'names are written in small letters', summary_repeat: 'the summary repeats your experience', not_english: "a line isn't in English" };
   const polishHolds = s.caps.some((c) => POLISH_REASON[c.code]);
   if (key === 'shortlisted' && (!nothingEmpty || s.page.fill < 0.6 || !s.role || polishHolds)) key = 'maybe';
   const verdict = (key === 'shortlisted' ? 'likely shortlisted ' : key === 'maybe' ? 'maybe ' : 'likely rejected ') + forRole;

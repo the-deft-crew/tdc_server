@@ -1,4 +1,6 @@
-// Urdu in resume PDFs (services/pdfText/urdu.js): the ATS Classic renderer and the older pdfService.
+// Urdu in resume PDFs (services/pdfText/urdu.js): the ATS Classic renderer and the older pdfService. fix/coach-input
+// (owner, 22 Dec): the resume is always English, so Urdu is never printed now (left out, the student told); below, the
+// older notes on drawing it with the font are kept for the font checks.
 //   With the embedded font: letters joined (shaped) and right to left, every Urdu letter extracts as itself
 //   (pdftotext), mixed Urdu / English lines keep every word, the page reads top to bottom (name first, each
 //   heading before its text), English-only resumes are unchanged (no Urdu font embedded).
@@ -79,54 +81,46 @@ const urduWords = (s) => s.split(/\s+/).filter((w) => urdu.hasArabic(w));
   const run = fontkit.openSync(urdu.FONTS.regular).layout("پاکستان");
   check("shaping: joined letter forms (init / medi / fina), right to left, no missing glyph", run.direction === "rtl" && run.glyphs.every((g) => g.id !== 0) && run.glyphs.some((g) => /\.(init|medi|fina)/.test(g.name)), run.glyphs.map((g) => g.name).join(" "));
 
-  console.log("-- ATS Classic renderer, with Urdu");
+  // fix/coach-input (owner, 22 Dec): the resume is always English. Urdu / Sindhi is input only, so no PDF prints it any
+  // more, with or without the font: the lines are left out (the score shows "this line isn't in English", the builder
+  // offers "tap to translate"), the English stays, and the student is told before export.
+  const noUrduPdf = (label, buf, text) => {
+    check(`${label}: no Urdu text, no Urdu font, no broken glyphs (? or �)`, !urdu.hasArabic(text) && !embedsUrduFont(buf) && !/[?\uFFFD]/.test(text), text.slice(0, 200));
+    const kept = ["Frontend Developer", "ayesha@example.com", "Frontend Intern", "Shipped every two weeks", "NED University", "Computer Science", "English"].filter((s) => !text.toLowerCase().includes(s.toLowerCase()));
+    check(`${label}: the English is kept (title, contacts, the job, the English lines, education)`, kept.length === 0, kept.join(", "));
+  };
+  console.log("-- ATS Classic renderer, with Urdu in the content");
   const buf = await renderer.render(content());
-  const t = textOf(buf);
-  const tl = textOf(buf, ["-layout"]);
-  check(`renderer version bumped (output changed): ${renderer.RENDERER_VERSION}`, renderer.RENDERER_VERSION === "ats-classic-3");
-  check("an Urdu-only sentence extracts exactly, in order", lines(tl).some((l) => l.includes(URDU_LINE)), lines(tl).filter((l) => urdu.hasArabic(l)).join(" / "));
-  const allWords = urduWords(WORDS);
-  const missing = allWords.filter((w) => !tl.includes(w.normalize("NFC")));
-  check(`every Urdu letter extracts as itself: ${allWords.length} words using the whole alphabet (and آ ؤ ئ ۓ أ لا) are all in the text`, missing.length === 0, missing.join(" "));
-  const mixedMissing = MIXED.split(" ").filter((w) => !t.includes(w));
-  check("a mixed Urdu / English line keeps every word (React, Node.js, 2024 in it)", mixedMissing.length === 0, mixedMissing.join(" "));
-  const order = ["عائشہ خان", "Frontend Developer", "ayesha@example.com", "کراچی", "SUMMARY", "React", "EXPERIENCE", "Frontend Intern", "آرڈر ٹریکنگ کا صفحہ بنایا", "EDUCATION", "LANGUAGES", "اردو"].map((s) => t.indexOf(s));
-  check("reading order (pdftotext): name, title, contacts, location, then each heading before its text", order.every((p, i) => p >= 0 && (i === 0 || p > order[i - 1])), JSON.stringify(order));
-  check("the Urdu font is embedded (subset)", embedsUrduFont(buf));
+  noUrduPdf("renderer", buf, textOf(buf));
+  check(`renderer version: ${renderer.RENDERER_VERSION}`, renderer.RENDERER_VERSION === "ats-classic-3");
   const lbuf = await renderer.render(latinOnly());
   const lt = lines(textOf(lbuf));
   check("an English-only resume embeds no Urdu font and reads as before (name, contacts, sections in order)", !embedsUrduFont(lbuf) && lt[0] === "Ayesha Khan" && lt.some((l) => l.includes("ayesha@example.com | +92 300 0000000 | Karachi")), lt.slice(0, 4).join(" / "));
-  check("pdfStatus: Urdu content → included (no message); English only → none", renderer.pdfStatus(content()).urdu === "included" && !renderer.pdfStatus(content()).message && renderer.pdfStatus(latinOnly()).urdu === "none");
+  const st0 = renderer.pdfStatus(content());
+  check("pdfStatus: Urdu content → not_included, with a message before export; English only → none", st0.urdu === "not_included" && /aren't in English are left out/.test(st0.message) && renderer.pdfStatus(latinOnly()).urdu === "none");
   const doc = { personalInfo: { firstName: "عائشہ" }, toObject() { const o = { personalInfo: this.personalInfo }; o.self = o; o.$__ = { parent: o }; return o; } };
   let threw = null;
   try { renderer.pdfStatus(doc); } catch (e) { threw = e.message; }
-  check("pdfStatus on a Mongoose document (circular internals): no crash, Urdu found", !threw && renderer.pdfStatus(doc).urdu === "included", threw);
+  check("pdfStatus on a Mongoose document (circular internals): no crash, Urdu found", !threw && renderer.pdfStatus(doc).urdu === "not_included", threw);
   const draft = { _id: "d1", resumeId: "r1", status: "open", revision: 1, target: {}, suggestions: [], facts: [], sourceContent: content() };
-  check("the Resume Studio draft view says what the PDF will hold (pdf.urdu = included)", drafts.studentView(draft).pdf.urdu === "included");
+  check("the Resume Studio draft view says what the PDF will hold (pdf.urdu = not_included)", drafts.studentView(draft).pdf.urdu === "not_included");
 
-  console.log("-- older resume PDF (pdfService), with Urdu");
+  console.log("-- older resume PDF (pdfService), with Urdu in the resume");
   const p = await pdfServiceBuffer(content());
-  const pt = textOf(p.buf);
-  const porder = ["عائشہ خان", "FRONTEND DEVELOPER", "ayesha@example.com", "PROFESSIONAL SUMMARY", "React", "EXPERIENCE", "آرڈر ٹریکنگ کا صفحہ بنایا", "EDUCATION"].map((s) => pt.indexOf(s));
-  check("pdfService: Urdu drawn and extractable, reading order name → title → contacts → sections", porder.every((x, i) => x >= 0 && (i === 0 || x > porder[i - 1])) && !p.headers["X-Resume-Warning"], JSON.stringify(porder));
-  check("pdfService: every Urdu word of the education line extracts", allWords.every((w) => textOf(p.buf, ["-layout"]).includes(w.normalize("NFC"))), allWords.filter((w) => !textOf(p.buf, ["-layout"]).includes(w)).join(" "));
-  const pl = await pdfServiceBuffer({ personalInfo: { firstName: "Ayesha", lastName: "Khan", title: "Frontend Developer", email: "a@example.com", location: "Karachi" }, professionalSummary: { summary: "I build web apps with React and Node.js" }, workExperience: [{ position: "Data intern", company: "Bright Labs", startDate: "2025-06-01", endDate: "2025-08-01", description: "Built the dashboard.", achievements: ["Built the order tracking page"] }], education: [], skills: [], certifications: [], projects: [], languages: [] });
-  check("pdfService, English only: unchanged (centred header first, no Urdu font)", !embedsUrduFont(pl.buf) && lines(textOf(pl.buf)).slice(0, 3).join(" / ") === "Ayesha Khan / FRONTEND DEVELOPER / a@example.com | Karachi", lines(textOf(pl.buf)).slice(0, 3).join(" / "));
+  noUrduPdf("pdfService", p.buf, textOf(p.buf));
+  check("pdfService: the student is told (X-Resume-Warning: urdu-not-included)", p.headers["X-Resume-Warning"] === "urdu-not-included");
+  const pl = await pdfServiceBuffer({ personalInfo: { firstName: "Ayesha", lastName: "Khan", title: "Frontend Developer", email: "a@example.com", location: "Karachi" }, professionalSummary: { summary: "I build web apps with React and Node.js" }, workExperience: [], education: [], skills: [], certifications: [], projects: [], languages: [] });
+  check("pdfService, English only: unchanged (centred header first, no Urdu font, no warning)", !embedsUrduFont(pl.buf) && lines(textOf(pl.buf)).slice(0, 3).join(" / ") === "Ayesha Khan / FRONTEND DEVELOPER / a@example.com | Karachi" && !pl.headers["X-Resume-Warning"], lines(textOf(pl.buf)).slice(0, 3).join(" / "));
 
-  console.log("-- without Urdu support (RESUME_PDF_URDU=off): Latin layout kept, Urdu left out, the student told");
+  console.log("-- without the Urdu font (RESUME_PDF_URDU=off): the same");
   process.env.RESUME_PDF_URDU = "off";
   urdu.supported.reset();
   check("supported() is false", urdu.supported() === false);
-  const st = renderer.pdfStatus(content());
-  check("pdfStatus: not_included, with a message for the student before export", st.urdu === "not_included" && /Urdu text can't be included/.test(st.message));
-  check("…in the Resume Studio draft view too", drafts.studentView(draft).pdf.urdu === "not_included" && /can't be included/.test(drafts.studentView(draft).pdf.message));
   const fb = await renderer.render(content());
-  const ft = textOf(fb);
-  check("renderer: no Urdu font, no Arabic-script text, no broken glyphs (? or �) in the PDF", !embedsUrduFont(fb) && !urdu.hasArabic(ft) && !/[?\uFFFD]/.test(ft), ft.slice(0, 200));
-  check("…the English text and the layout stay (title, contacts, headings, the English half of a mixed line)", ["Frontend Developer", "ayesha@example.com", "SUMMARY", "React", "Node.js", "EXPERIENCE", "Built the dashboard.", "Shipped every two weeks", "EDUCATION"].every((s) => ft.includes(s)));
+  noUrduPdf("renderer, font off", fb, textOf(fb));
   const fp = await pdfServiceBuffer(content());
-  const fpt = textOf(fp.buf);
-  check("pdfService: Urdu left out (no broken glyphs), English kept, and X-Resume-Warning: urdu-not-included", !urdu.hasArabic(fpt) && !/\uFFFD/.test(fpt) && fpt.includes("Built the dashboard.") && fp.headers["X-Resume-Warning"] === "urdu-not-included", JSON.stringify(fp.headers));
+  noUrduPdf("pdfService, font off", fp.buf, textOf(fp.buf));
+  check("…and the warning header", fp.headers["X-Resume-Warning"] === "urdu-not-included");
   delete process.env.RESUME_PDF_URDU;
   urdu.supported.reset();
   check("switched back on: supported again", urdu.supported() === true);
