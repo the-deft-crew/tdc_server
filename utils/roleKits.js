@@ -53,7 +53,7 @@ const KITS = [
       { q: 'Have you kept records or sheets for anyone: a shop, an office, a society? What did you track?', section: 'experience' },
     ],
     core: ['Microsoft Excel', 'SQL', 'Power BI', 'Tableau', 'Python', 'Data Cleaning', 'Data Visualization', 'Statistics'],
-    more: ['Google Sheets', 'Data Analysis', 'Pivot Tables', 'Dashboards', 'Microsoft PowerPoint', 'Critical Thinking', 'Problem Solving', 'Report Writing'],
+    more: ['Google Sheets', 'Data Analysis', 'Pivot Tables', 'Dashboards', 'R', 'Microsoft PowerPoint', 'Critical Thinking', 'Problem Solving', 'Report Writing'],
     keywords: /\b(data|dataset|survey|excel|sheet|sheets|sql|python|power bi|tableau|dashboard|chart|charts|analysis|analysed|analyzed|statistics|records?|cleaned|report|trend|insights?)\b/i,
     examples: ['Cleaned 300 survey responses in Excel and charted the main findings for a marketing class', 'Built a Power BI dashboard of the society\'s event attendance by semester'],
     projectHint: 'a survey you analysed, a dashboard, a data report',
