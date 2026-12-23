@@ -57,7 +57,7 @@ app.use("/api/jobs", reqS("./routes/jobs.routes"));
 const sk = reqS("./services/jobs/skills");
 const { importJobsFromFile } = reqS("./services/jobs/csvJobImporter");
 const matching = reqS("./services/career/matchingService");
-const XLSX = reqS("xlsx");
+const ExcelJS = reqS("exceljs");
 const oid = () => new mongoose.Types.ObjectId();
 const ids = { A: oid(), E: oid(), S: oid(), J1: oid(), J2: oid(), J3: oid(), J4: oid() };
 const user = (id, role, name) => ({ _id: id, name, email: `${name}@test.local`, phone: "03001234567", role, status: "Verified", accountStatus: "active", createdAt: new Date() });
@@ -165,7 +165,7 @@ const jobOf = (id) => rows("Job").find((j) => String(j._id) === String(id));
   check("a student: 403", r.status === 403);
 
   console.log("── 6. CSV import: rows with bad skills are reported, not saved");
-  const sheet = (rows2) => { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows2), "Jobs"); return XLSX.write(wb, { type: "buffer", bookType: "xlsx" }); };
+  const sheet = async (rows2) => { const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet("Jobs"); const keys = [...new Set(rows2.flatMap((r) => Object.keys(r)))]; ws.addRow(keys); for (const r of rows2) ws.addRow(keys.map((k) => (r[k] === undefined ? null : r[k]))); return Buffer.from(await wb.xlsx.writeBuffer()); };
   const csvRows = [
     { Company: "Acme", "Job Title": "Data intern", Location: "Lahore", Skills: "Python (pandas, numpy), SQL\n• Excel" },
     { Company: "Acme", "Job Title": "Writer", Location: "Lahore", Skills: "Writing, " + "x".repeat(45) },
@@ -173,14 +173,14 @@ const jobOf = (id) => rows("Job").find((j) => String(j._id) === String(id));
     { Company: "Acme", "Job Title": "Python developer", Location: "Lahore", Department: "A department name that is much longer than forty characters" },
   ];
   const jobsBefore = rows("Job").length;
-  const res1 = await importJobsFromFile(sheet(csvRows), "jobs.xlsx");
+  const res1 = await importJobsFromFile(await sheet(csvRows), "jobs.xlsx");
   const saved = (t) => rows("Job").find((j) => j.title === t);
   check("good rows saved: 2 created", res1.created === 2 && rows("Job").length === jobsBefore + 2, JSON.stringify(res1));
   check("a skills column is split like a paste (brackets kept, bullets removed)", eq(saved("Data intern")?.skills, ["Python (pandas, numpy)", "SQL", "Excel"]), JSON.stringify(saved("Data intern")?.skills));
   check("bad rows are reported with their row number and reason, and not saved", res1.rejected.length === 2 && res1.rejected[0].row === 3 && res1.rejected[0].title === "Writer" && /at most 40 characters/.test(res1.rejected[0].reason) && res1.rejected[1].row === 4 && /at most 15 skills/.test(res1.rejected[1].reason) && !saved("Writer") && !saved("Generalist"), JSON.stringify(res1.rejected));
   check("no skills column: found tags kept, an over-long department name left out (row still saved)", eq(saved("Python developer")?.skills, ["Python"]), JSON.stringify(saved("Python developer")?.skills));
   const boundary = "----skills" + Date.now();
-  const file = sheet([{ Company: "Beta", "Job Title": "Ops intern", Location: "Karachi", Skills: "Ops, " + "y".repeat(41) }, { Company: "Beta", "Job Title": "QA intern", Location: "Karachi", Skills: "Testing; Jira" }]);
+  const file = await sheet([{ Company: "Beta", "Job Title": "Ops intern", Location: "Karachi", Skills: "Ops, " + "y".repeat(41) }, { Company: "Beta", "Job Title": "QA intern", Location: "Karachi", Skills: "Testing; Jira" }]);
   const body = Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="jobs.xlsx"\r\nContent-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\r\n\r\n`), file, Buffer.from(`\r\n--${boundary}--\r\n`)]);
   r = await call("POST", "/api/jobs/admin/import-csv", T.A, undefined, { body, type: `multipart/form-data; boundary=${boundary}` });
   check("POST /admin/import-csv replies with created and the rejected rows", r.status === 200 && r.json?.success === true && r.json.created === 1 && r.json.rejected?.length === 1 && r.json.rejected[0].row === 2 && r.json.rejected[0].title === "Ops intern", r.text.slice(0, 300));

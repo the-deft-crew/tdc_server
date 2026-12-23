@@ -1,7 +1,7 @@
 const express = require('express');
 const router = require("../middleware/objectIdParams")(express.Router());
 const multer = require('multer');
-const { CloudinaryStorage } = require('multer-storage-cloudinary');
+const { CloudinaryStorage } = require('../utils/cloudinaryStorage'); // chore/env-flags-deps: our own engine (cloudinary 2.x)
 const { cloudinary, hasCloudinary } = require('../config/cloudinary');
 const auth = require('../middleware/auth.middleware');
 

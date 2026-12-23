@@ -8,7 +8,7 @@ const { citySlugOf } = require("./jobCities");
 // and triggers OpenAI embedding generation for saved jobs.
 // ============================================================
 
-const XLSX = require('xlsx');
+const { readRows } = require('../../utils/sheet');
 const Job = require('../../models/Job');
 const { generateJobEmbedding } = require('../jobEmbeddingService');
 
@@ -121,23 +121,11 @@ function extractSkills(title, department, audience) {
 async function importJobsFromFile(filePathOrBuffer, originalFilename = '', opts = {}) {
   const owner = opts.owner && opts.owner.userId ? opts.owner : null;
   const extendDeadline = opts.extendDeadline !== false;
-  let workbook;
-
-  if (Buffer.isBuffer(filePathOrBuffer)) {
-    workbook = XLSX.read(filePathOrBuffer, { type: 'buffer', cellDates: true });
-  } else if (typeof filePathOrBuffer === 'string') {
-    workbook = XLSX.readFile(filePathOrBuffer, { cellDates: true });
-  } else {
-    throw new Error('Invalid input: Expected file path string or Buffer.');
-  }
-
-  const sheetName = workbook.SheetNames[0];
-  if (!sheetName) {
+  // a .csv or .xlsx (an old .xls is refused with a 400: utils/sheet.js)
+  const { rows: allRows, hasSheet } = await readRows(filePathOrBuffer, { mode: 'typed', defval: '' });
+  if (!hasSheet) {
     return { created: 0, updated: 0, skipped: 0, rejected: [] };
   }
-
-  const worksheet = workbook.Sheets[sheetName];
-  const allRows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
 
   let createdCount = 0;
   let updatedCount = 0;

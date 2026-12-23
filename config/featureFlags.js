@@ -257,6 +257,8 @@ const FLAGS = {
   // Q-3e (app only): touching an event card starts loading its details
   prefetchDetails: { default: false, client: true, grant: { roles: ["student"], label: "Preload event details on touch" } },
   // P5b (app only): the header's brand search button
+  // DEPRECATED (chore/env-flags-deps, 23 Dec): no code reads headerSearch (server, app, portal, jobs site); kept so a
+  // stored grant or Railway rule still parses. Remove with its grants once nothing sets it.
   headerSearch: { default: false, client: true, grant: { roles: ["student"], label: "Header search button" } },
   // P5b: "is your city right?" once on Home (POST /api/me/city)
   cityCheck: { default: false, client: true, grant: { roles: ["student"], label: "City check on Home" } },

@@ -1,6 +1,4 @@
-const XLSX = require('xlsx');
-const wb = XLSX.readFile('Ticketwala_Karachi_Events.xlsx');
-const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+const { readRows } = require('./utils/sheet');
 
 const MONTHS = {
   jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3,
@@ -49,6 +47,8 @@ function parseEventDate(rawDate) {
   return new Date(Date.UTC(year, monthIndex, day, hours, minutes, 0));
 }
 
+(async () => {
+const { rows } = await readRows('Ticketwala_Karachi_Events.xlsx', { mode: 'typed' });
 let failed = 0;
 rows.forEach((r, idx) => {
   const parsed = parseEventDate(r.date);
@@ -60,3 +60,4 @@ rows.forEach((r, idx) => {
   }
 });
 console.log(`Total failed: ${failed} out of ${rows.length}`);
+})();

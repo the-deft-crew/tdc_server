@@ -7,17 +7,15 @@ const h = require("../hiring-fixes/harness")(process.argv[2], {});
 const { check, fake, reqS, finish, start } = h;
 
 const { Event } = reqS("./models/Event");
-const XLSX = reqS("xlsx");
 const csv = reqS("./services/events/csvImporter");
 const coll = Event.collection.collectionName;
 const rows = () => fake.STORE.get(coll) || [];
 
 /** a CSV file (Buffer) from rows of { name, date, venue, city, link, category } */
 function file(list) {
-  const ws = XLSX.utils.json_to_sheet(list);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "events");
-  return Buffer.from(XLSX.write(wb, { type: "buffer", bookType: "csv" }));
+  const keys = [...new Set(list.flatMap((r) => Object.keys(r)))];
+  const q = (v) => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  return Buffer.from([keys.join(","), ...list.map((r) => keys.map((k) => q(r[k])).join(","))].join("\n") + "\n");
 }
 const A = { name: "Karachi Tech Summit", date: "2026-12-20", venue: "Expo Centre", city: "Karachi", link: "https://example.test/ev/tech-summit", category: "Tech" };
 const B = { name: "Lahore Career Fair", date: "2026-12-22", venue: "Alhamra Hall", city: "Lahore", link: "", category: "Career" };
