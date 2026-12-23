@@ -16,7 +16,6 @@ const Package = require("../models/Package");
 const Booking = require("../models/Booking");
 const Scholarships = require("../models/Scholarships");
 const Course = require('../models/Course');
-const XLSX = require('xlsx');
 
 // Configure multer for memory storage bulk upload
 const bulkUploadMulter = multer({
@@ -614,13 +613,14 @@ router.post("/exchange/bulk-import", auth, isAdmin, bulkUploadMulter.single("fil
       return res.status(400).json({ success: false, message: "No file uploaded. Please attach a .csv or .xlsx file." });
     }
 
-    const workbook = XLSX.read(req.file.buffer, { type: "buffer", raw: true });
-    const sheetName = workbook.SheetNames[0];
-    if (!sheetName) {
+    let sheet;
+    try { sheet = await require("../utils/sheet").readRows(req.file.buffer, { mode: "text" }); }
+    catch (e) { if (e.status === 400) return res.status(400).json({ success: false, code: e.code, message: e.message }); throw e; }
+    if (!sheet.hasSheet) {
       return res.status(400).json({ success: false, message: "Uploaded file has no sheets." });
     }
 
-    const rawRows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName]);
+    const rawRows = sheet.rows;
     if (!rawRows || rawRows.length === 0) {
       return res.status(400).json({ success: false, message: "Uploaded file has no data rows." });
     }
@@ -638,7 +638,7 @@ router.post("/exchange/bulk-import", auth, isAdmin, bulkUploadMulter.single("fil
     };
 
     const { parseList: parseReqs } = require('../utils/importRows');
-    const formatDate = (val) => require('../utils/importRows').formatDate(val, workbook.Workbook?.WBProps?.date1904);
+    const formatDate = (val) => require('../utils/importRows').formatDate(val, sheet.date1904);
 
     let createdCount = 0;
     let skippedCount = 0;

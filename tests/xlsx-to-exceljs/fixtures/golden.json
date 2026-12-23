@@ -1,0 +1,517 @@
+{
+ "programs.xlsx": {
+  "text_defval": [
+   {
+    "Title": "Fulbright",
+    "Deadline": 46096,
+    "Seats": 12,
+    "Fee": 1500.5,
+    "Notes": "a, b; c",
+    "Title_1": "dup",
+    "": "x",
+    "Active": true,
+    "Code": "00123"
+   },
+   {
+    "Title": "Chevening",
+    "Deadline": 46327.57291666667,
+    "Seats": "",
+    "Fee": 24,
+    "Notes": "Bold part",
+    "Title_1": "",
+    "": "",
+    "Active": false,
+    "Code": "A-7"
+   },
+   {
+    "Title": "Erasmus",
+    "Deadline": "",
+    "Seats": "",
+    "Fee": "",
+    "Notes": "",
+    "Title_1": "",
+    "": "",
+    "Active": "",
+    "Code": ""
+   },
+   {
+    "Title": "DAAD",
+    "Deadline": "15 Sep 2026",
+    "Seats": 3,
+    "Fee": "  spaced  ",
+    "Notes": "line1\nline2",
+    "Title_1": "",
+    "": "",
+    "Active": "",
+    "Code": "site"
+   }
+  ],
+  "text_plain": [
+   {
+    "Title": "Fulbright",
+    "Deadline": 46096,
+    "Seats": 12,
+    "Fee": 1500.5,
+    "Notes": "a, b; c",
+    "Title_1": "dup",
+    "": "x",
+    "Active": true,
+    "Code": "00123"
+   },
+   {
+    "Title": "Chevening",
+    "Deadline": 46327.57291666667,
+    "Seats": "",
+    "Fee": 24,
+    "Notes": "Bold part",
+    "Title_1": "",
+    "": "",
+    "Active": false,
+    "Code": "A-7"
+   },
+   {
+    "Title": "Erasmus"
+   },
+   {
+    "Title": "DAAD",
+    "Deadline": "15 Sep 2026",
+    "Seats": 3,
+    "Fee": "  spaced  ",
+    "Notes": "line1\nline2",
+    "Title_1": "",
+    "": "",
+    "Active": "",
+    "Code": "site"
+   }
+  ],
+  "typed_defval": [
+   {
+    "Title": "Fulbright",
+    "Deadline": {
+     "$date": "2026-03-15T00:00:00.000Z"
+    },
+    "Seats": 12,
+    "Fee": 1500.5,
+    "Notes": "a, b; c",
+    "Title_1": "dup",
+    "": "x",
+    "Active": true,
+    "Code": "00123"
+   },
+   {
+    "Title": "Chevening",
+    "Deadline": {
+     "$date": "2026-11-01T13:45:00.000Z"
+    },
+    "Seats": "",
+    "Fee": 24,
+    "Notes": "Bold part",
+    "Title_1": "",
+    "": "",
+    "Active": false,
+    "Code": "A-7"
+   },
+   {
+    "Title": "Erasmus",
+    "Deadline": "",
+    "Seats": "",
+    "Fee": "",
+    "Notes": "",
+    "Title_1": "",
+    "": "",
+    "Active": "",
+    "Code": ""
+   },
+   {
+    "Title": "DAAD",
+    "Deadline": "15 Sep 2026",
+    "Seats": 3,
+    "Fee": "  spaced  ",
+    "Notes": "line1\nline2",
+    "Title_1": "",
+    "": "",
+    "Active": "",
+    "Code": "site"
+   }
+  ],
+  "date1904": false
+ },
+ "programs.csv": {
+  "text_defval": [
+   {
+    "Title": "Fulbright",
+    "Deadline": "2026-03-15",
+    "Seats": "12",
+    "Fee": "1500.50",
+    "Notes": "a, b; c",
+    "Active": "TRUE",
+    "Code": "00123"
+   },
+   {
+    "Title": "Chevening",
+    "Deadline": "15/03/2026",
+    "Seats": "",
+    "Fee": "24",
+    "Notes": "He said \"hi\"",
+    "Active": "FALSE",
+    "Code": "A-7"
+   },
+   {
+    "Title": "Erasmus",
+    "Deadline": "",
+    "Seats": "",
+    "Fee": "",
+    "Notes": "",
+    "Active": "",
+    "Code": ""
+   },
+   {
+    "Title": "DAAD",
+    "Deadline": "5 Sep 2026",
+    "Seats": "3",
+    "Fee": "  spaced  ",
+    "Notes": "line1\nline2",
+    "Active": "",
+    "Code": ""
+   },
+   {
+    "Title": "Monbukagakusho",
+    "Deadline": "3/4/2026",
+    "Seats": "1e3",
+    "Fee": "-7",
+    "Notes": "",
+    "Active": "yes",
+    "Code": ""
+   }
+  ],
+  "text_plain": [
+   {
+    "Title": "Fulbright",
+    "Deadline": "2026-03-15",
+    "Seats": "12",
+    "Fee": "1500.50",
+    "Notes": "a, b; c",
+    "Active": "TRUE",
+    "Code": "00123"
+   },
+   {
+    "Title": "Chevening",
+    "Deadline": "15/03/2026",
+    "Fee": "24",
+    "Notes": "He said \"hi\"",
+    "Active": "FALSE",
+    "Code": "A-7"
+   },
+   {
+    "Title": "Erasmus"
+   },
+   {
+    "Title": "DAAD",
+    "Deadline": "5 Sep 2026",
+    "Seats": "3",
+    "Fee": "  spaced  ",
+    "Notes": "line1\nline2"
+   },
+   {
+    "Title": "Monbukagakusho",
+    "Deadline": "3/4/2026",
+    "Seats": "1e3",
+    "Fee": "-7",
+    "Active": "yes"
+   }
+  ],
+  "typed_defval": [
+   {
+    "Title": "Fulbright",
+    "Deadline": {
+     "$date": "2026-03-15T00:00:00.000Z"
+    },
+    "Seats": 12,
+    "Fee": 1500.5,
+    "Notes": "a, b; c",
+    "Active": true,
+    "Code": 123
+   },
+   {
+    "Title": "Chevening",
+    "Deadline": "15/03/2026",
+    "Seats": "",
+    "Fee": 24,
+    "Notes": "He said \"hi\"",
+    "Active": false,
+    "Code": "A-7"
+   },
+   {
+    "Title": "Erasmus",
+    "Deadline": "",
+    "Seats": "",
+    "Fee": "",
+    "Notes": "",
+    "Active": "",
+    "Code": ""
+   },
+   {
+    "Title": "DAAD",
+    "Deadline": {
+     "$date": "2026-09-05T00:00:00.000Z"
+    },
+    "Seats": 3,
+    "Fee": "  spaced  ",
+    "Notes": "line1\nline2",
+    "Active": "",
+    "Code": ""
+   },
+   {
+    "Title": "Monbukagakusho",
+    "Deadline": {
+     "$date": "2026-03-04T00:00:00.000Z"
+    },
+    "Seats": 1000,
+    "Fee": -7,
+    "Notes": "",
+    "Active": "yes",
+    "Code": ""
+   }
+  ],
+  "date1904": false
+ },
+ "jobs.xlsx": {
+  "text_defval": [
+   {
+    "Company": "Acme",
+    "Job Title": "Intern, Data",
+    "Department": "Tech",
+    "Deadline": 46397,
+    "Skills": "SQL, Python (pandas)",
+    "Event Date": 46387.77083333333,
+    "City": "Karachi",
+    "Price": 0
+   },
+   {
+    "Company": "Beta Co",
+    "Job Title": "Designer",
+    "Department": "",
+    "Deadline": "TBA",
+    "Skills": "Figma; UX",
+    "Event Date": "5 - 6 Sep 2026",
+    "City": "lahore",
+    "Price": 1500
+   },
+   {
+    "Company": "",
+    "Job Title": "",
+    "Department": "",
+    "Deadline": "",
+    "Skills": "",
+    "Event Date": "",
+    "City": "",
+    "Price": ""
+   },
+   {
+    "Company": "Gamma",
+    "Job Title": "Analyst",
+    "Department": "Ops",
+    "Deadline": 46000,
+    "Skills": "Excel",
+    "Event Date": 46200.75,
+    "City": "Islamabad",
+    "Price": "free"
+   }
+  ],
+  "text_plain": [
+   {
+    "Company": "Acme",
+    "Job Title": "Intern, Data",
+    "Department": "Tech",
+    "Deadline": 46397,
+    "Skills": "SQL, Python (pandas)",
+    "Event Date": 46387.77083333333,
+    "City": "Karachi",
+    "Price": 0
+   },
+   {
+    "Company": "Beta Co",
+    "Job Title": "Designer",
+    "Department": "",
+    "Deadline": "TBA",
+    "Skills": "Figma; UX",
+    "Event Date": "5 - 6 Sep 2026",
+    "City": "lahore",
+    "Price": 1500
+   },
+   {
+    "Company": "",
+    "Job Title": "",
+    "Department": "",
+    "Deadline": "",
+    "Skills": "",
+    "Event Date": "",
+    "City": "",
+    "Price": ""
+   },
+   {
+    "Company": "Gamma",
+    "Job Title": "Analyst",
+    "Department": "Ops",
+    "Deadline": 46000,
+    "Skills": "Excel",
+    "Event Date": 46200.75,
+    "City": "Islamabad",
+    "Price": "free"
+   }
+  ],
+  "typed_defval": [
+   {
+    "Company": "Acme",
+    "Job Title": "Intern, Data",
+    "Department": "Tech",
+    "Deadline": {
+     "$date": "2027-01-10T00:00:00.000Z"
+    },
+    "Skills": "SQL, Python (pandas)",
+    "Event Date": {
+     "$date": "2026-12-31T18:30:00.000Z"
+    },
+    "City": "Karachi",
+    "Price": 0
+   },
+   {
+    "Company": "Beta Co",
+    "Job Title": "Designer",
+    "Department": "",
+    "Deadline": "TBA",
+    "Skills": "Figma; UX",
+    "Event Date": "5 - 6 Sep 2026",
+    "City": "lahore",
+    "Price": 1500
+   },
+   {
+    "Company": "",
+    "Job Title": "",
+    "Department": "",
+    "Deadline": "",
+    "Skills": "",
+    "Event Date": "",
+    "City": "",
+    "Price": ""
+   },
+   {
+    "Company": "Gamma",
+    "Job Title": "Analyst",
+    "Department": "Ops",
+    "Deadline": 46000,
+    "Skills": "Excel",
+    "Event Date": 46200.75,
+    "City": "Islamabad",
+    "Price": "free"
+   }
+  ],
+  "date1904": false
+ },
+ "jobs.csv": {
+  "text_defval": [
+   {
+    "Company": "Acme",
+    "Job Title": "Intern, Data",
+    "Department": "Tech",
+    "Deadline": "2027-01-10",
+    "Skills": "SQL, Python (pandas)",
+    "Event Date": "2026-12-31 18:30",
+    "City": "Karachi",
+    "Price": "0"
+   },
+   {
+    "Company": "Beta Co",
+    "Job Title": "Designer",
+    "Department": "",
+    "Deadline": "TBA",
+    "Skills": "Figma; UX",
+    "Event Date": "5 - 6 Sep 2026",
+    "City": "lahore",
+    "Price": "1500"
+   },
+   {
+    "Company": "Gamma",
+    "Job Title": "Analyst",
+    "Department": "Ops",
+    "Deadline": "1/10/2027",
+    "Skills": "Excel",
+    "Event Date": "10 January 2027",
+    "City": "Islamabad",
+    "Price": "free"
+   }
+  ],
+  "text_plain": [
+   {
+    "Company": "Acme",
+    "Job Title": "Intern, Data",
+    "Department": "Tech",
+    "Deadline": "2027-01-10",
+    "Skills": "SQL, Python (pandas)",
+    "Event Date": "2026-12-31 18:30",
+    "City": "Karachi",
+    "Price": "0"
+   },
+   {
+    "Company": "Beta Co",
+    "Job Title": "Designer",
+    "Deadline": "TBA",
+    "Skills": "Figma; UX",
+    "Event Date": "5 - 6 Sep 2026",
+    "City": "lahore",
+    "Price": "1500"
+   },
+   {
+    "Company": "Gamma",
+    "Job Title": "Analyst",
+    "Department": "Ops",
+    "Deadline": "1/10/2027",
+    "Skills": "Excel",
+    "Event Date": "10 January 2027",
+    "City": "Islamabad",
+    "Price": "free"
+   }
+  ],
+  "typed_defval": [
+   {
+    "Company": "Acme",
+    "Job Title": "Intern, Data",
+    "Department": "Tech",
+    "Deadline": {
+     "$date": "2027-01-10T00:00:00.000Z"
+    },
+    "Skills": "SQL, Python (pandas)",
+    "Event Date": {
+     "$date": "2026-12-31T18:30:00.000Z"
+    },
+    "City": "Karachi",
+    "Price": 0
+   },
+   {
+    "Company": "Beta Co",
+    "Job Title": "Designer",
+    "Department": "",
+    "Deadline": "TBA",
+    "Skills": "Figma; UX",
+    "Event Date": "5 - 6 Sep 2026",
+    "City": "lahore",
+    "Price": 1500
+   },
+   {
+    "Company": "Gamma",
+    "Job Title": "Analyst",
+    "Department": "Ops",
+    "Deadline": {
+     "$date": "2027-01-10T00:00:00.000Z"
+    },
+    "Skills": "Excel",
+    "Event Date": {
+     "$date": "2027-01-10T00:00:00.000Z"
+    },
+    "City": "Islamabad",
+    "Price": "free"
+   }
+  ],
+  "date1904": false
+ }
+}

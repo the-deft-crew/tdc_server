@@ -305,6 +305,7 @@ router.post('/admin/import-csv', authMiddleware, isAdminOrEmployee, async (req, 
       ...(pending ? { pendingVerification: true, message: PENDING_MESSAGE } : {})
     });
   } catch (err) {
+    if (err && err.status === 400) return res.status(400).json({ success: false, code: err.code, message: err.message });
     console.error('❌ Error in /admin/import-csv endpoint:', err);
     return res.status(500).json({ success: false, message: require("../utils/safeError")(err) || 'Internal server error' });
   }

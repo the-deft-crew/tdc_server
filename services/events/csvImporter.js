@@ -1,4 +1,4 @@
-const XLSX = require('xlsx');
+const { readRows } = require('../../utils/sheet');
 const { Event } = require('../../models/Event');
 const eventSocket = require('../../socket/eventSocket');
 
@@ -173,22 +173,10 @@ function getEventImage(row, category) {
   return DEFAULT_CATEGORY_IMAGES.default;
 }
 
-function parseEventsFile(filePathOrBuffer, originalFilename = '') {
-  let workbook;
-
-  if (Buffer.isBuffer(filePathOrBuffer)) {
-    workbook = XLSX.read(filePathOrBuffer, { type: 'buffer', cellDates: true });
-  } else if (typeof filePathOrBuffer === 'string') {
-    workbook = XLSX.readFile(filePathOrBuffer, { cellDates: true });
-  } else {
-    throw new Error('Invalid input: Expected file path string or Buffer.');
-  }
-
-  const sheetName = workbook.SheetNames[0];
-  if (!sheetName) return [];
-
-  const worksheet = workbook.Sheets[sheetName];
-  const rawRows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+async function parseEventsFile(filePathOrBuffer, originalFilename = '') {
+  // a .csv or .xlsx (an old .xls is refused with a 400: utils/sheet.js)
+  const { rows: rawRows, hasSheet } = await readRows(filePathOrBuffer, { mode: 'typed', defval: '' });
+  if (!hasSheet) return [];
 
   const events = rawRows.map((row) => {
     // Normalize header keys to lowercase with underscores
@@ -252,7 +240,7 @@ function parseEventsFile(filePathOrBuffer, originalFilename = '') {
 }
 
 async function importEventsToDatabase(filePathOrBuffer, originalFilename = '') {
-  const parsedEvents = parseEventsFile(filePathOrBuffer, originalFilename);
+  const parsedEvents = await parseEventsFile(filePathOrBuffer, originalFilename);
 
   let added = 0;
   let skipped = 0;

@@ -133,7 +133,7 @@ router.get("/template", handle(async (req, res) => {
 
 router.post("/bulk-import", upload.single("file"), handle(async (req, res) => {
   if (!req.file || !req.file.buffer) return fail(req, res, 400, "FILE_REQUIRED", "No file uploaded. Please attach a .csv or .xlsx file.");
-  const { rows, date1904 } = readSheet(req.file.buffer);
+  const { rows, date1904 } = await readSheet(req.file.buffer);
   if (!rows.length) return fail(req, res, 400, "EMPTY", "Uploaded file has no data rows.");
   if (rows.length > 2000) return fail(req, res, 400, "TOO_MANY", "Up to 2000 rows per file");
   const dryRun = req.query.dryRun === "1" || req.query.dryRun === "true";

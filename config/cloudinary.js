@@ -1,7 +1,7 @@
 // config/cloudinary.js
 const cloudinary = require("cloudinary").v2;
 const multer = require("multer");
-const { CloudinaryStorage } = require("multer-storage-cloudinary");
+const { CloudinaryStorage } = require("../utils/cloudinaryStorage"); // chore/env-flags-deps: our own engine (cloudinary 2.x)
 const fs = require("fs");
 const path = require("path");
 require("dotenv").config();

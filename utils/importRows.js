@@ -1,16 +1,15 @@
 // utils/importRows.js — helpers for CSV / Excel bulk imports (shared by the exchange / scholarship import in
 // routes/admin.routes.js and the admissions import, services/admissions/importer.js).
-//   readSheet(buffer)              → { rows, date1904 } the first sheet's rows (header row = keys), or throws a 400
+//   await readSheet(buffer)        → { rows, date1904 } the first sheet's rows (header row = keys), or throws a 400
 //   getVal(row, ...names)          the first non-blank cell among these headers (exact, then any case), trimmed
 //   formatDate(val, date1904)      an Excel date number or a date text → "YYYY-MM-DD"; unreadable text is returned as is
 //   parseList(val)                 "a; b, c" or lines → ["a", "b", "c"]
-const XLSX = require("xlsx");
+const { readRows, excelDateParts } = require("./sheet");
 
-function readSheet(buffer) {
-  const workbook = XLSX.read(buffer, { type: "buffer", raw: true });
-  const sheetName = workbook.SheetNames[0];
-  if (!sheetName) throw Object.assign(new Error("Uploaded file has no sheets."), { status: 400 });
-  return { rows: XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: "" }), date1904: workbook.Workbook?.WBProps?.date1904 };
+async function readSheet(buffer) {
+  const { rows, date1904, hasSheet } = await readRows(buffer, { mode: "text", defval: "" });
+  if (!hasSheet) throw Object.assign(new Error("Uploaded file has no sheets."), { status: 400 });
+  return { rows, date1904 };
 }
 
 function getVal(row, ...keys) {
@@ -29,7 +28,7 @@ function getVal(row, ...keys) {
 function formatDate(val, date1904) {
   if (!val) return "";
   if (/^\d{5,7}(?:\.\d+)?$/.test(val)) {
-    const parsed = XLSX.SSF.parse_date_code(Number(val), { date1904 });
+    const parsed = excelDateParts(Number(val), date1904);
     if (parsed) return `${String(parsed.y).padStart(4, "0")}-${String(parsed.m).padStart(2, "0")}-${String(parsed.d).padStart(2, "0")}`;
   }
   const date = new Date(val);

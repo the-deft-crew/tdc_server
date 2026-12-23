@@ -24,7 +24,7 @@ const diskStorage = multer.diskStorage({
 // it: the disk, exactly as before. The route answers with the Cloudinary link (req.file.path) when there is one.
 const { cloudinary, hasCloudinary } = require('../config/cloudinary');
 const storage = hasCloudinary
-  ? new (require('multer-storage-cloudinary').CloudinaryStorage)({
+  ? new (require('../utils/cloudinaryStorage').CloudinaryStorage)({
       cloudinary,
       params: {
         folder: 'TDC_Listings',
