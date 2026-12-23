@@ -145,6 +145,16 @@ async function list(f = {}, now = new Date()) {
   return out;
 }
 
+/** fix/jobs-site-launch: what the jobs site's sitemap.xml lists: every live job (id, last change) and the companies
+ * with open jobs (slug). Capped at SITEMAP_MAX jobs (a sitemap file holds 50000 URLs; this keeps the answer small). */
+const SITEMAP_MAX = 5000;
+async function sitemap(now = new Date()) {
+  const q = { ...liveQuery(now), ...(await require("../suspension").ownerNin("postedBy")) };
+  const jobs = await Job.find(q).select("companyName updatedAt createdAt").sort({ createdAt: -1, _id: 1 }).limit(SITEMAP_MAX).lean();
+  const companies = [...new Set(jobs.map((j) => slugify(j.companyName)).filter(Boolean))];
+  return { jobs: jobs.map((j) => ({ id: String(j._id), updatedAt: new Date(j.updatedAt || j.createdAt || now).toISOString() })), companies, capped: jobs.length >= SITEMAP_MAX };
+}
+
 /** one job: open or closed (the page says "closed"); null when deleted, held, waiting for verification or not listable */
 async function one(id, now = new Date()) {
   if (!/^[0-9a-f]{24}$/i.test(String(id || ""))) return null;
@@ -198,4 +208,4 @@ async function facets(now = new Date()) {
 }
 const _resetCache = () => { facetCache = { at: 0, value: null }; };
 
-module.exports = { CITIES, CATEGORIES, PAKISTAN, liveQuery, listQuery, list, one, company, facets, toPublic, paidOf, cityOf, statusOf, slugify, escapeRe, _resetCache };
+module.exports = { CITIES, CATEGORIES, PAKISTAN, SITEMAP_MAX, liveQuery, listQuery, list, one, company, facets, sitemap, toPublic, paidOf, cityOf, statusOf, slugify, escapeRe, _resetCache };
