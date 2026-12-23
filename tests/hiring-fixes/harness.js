@@ -86,7 +86,8 @@ P.aggregate = function (pipeline) {
       const groups = new Map();
       for (const d of docs) {
         const key = arg._id == null ? null : evalExpr(arg._id, d);
-        const k = String(norm(key));
+        // an object key ({ u: "$a", n: "$b" }): one group per combination, as in MongoDB (was one group for all)
+        const k = key && typeof key === "object" && !isOid(key) && !(key instanceof Date) ? JSON.stringify(Object.entries(key).map(([f, v]) => [f, String(norm(v))])) : String(norm(key));
         if (!groups.has(k)) groups.set(k, { _id: key, _docs: [] });
         groups.get(k)._docs.push(d);
       }

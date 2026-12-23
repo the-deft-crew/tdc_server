@@ -8,6 +8,7 @@ const Slider = require("../models/Slider");
 const Notification = require("../models/Notification");
 const Job = require("../models/Job");
 const User = require("../models/User");
+const userList = require("../services/admin/userList"); // feat/admin-paging
 const auth = require("../middleware/auth.middleware");
 const superAdmin = require("../services/superAdmin"); // SEC-2: who may create / promote / demote admins
 const Exchange = require("../models/Exchange");
@@ -92,6 +93,11 @@ router.get("/users/:role", auth, isAdmin, async (req, res) => {
     if (!validRoles.includes(role)) {
       return res.status(400).json({ message: "Invalid role specified" });
     }
+    // feat/admin-paging: ?page=… → one page with server-side search / filters / sort (services/admin/userList.js).
+    // Without it: the full array, as before (a portal not deployed yet keeps working).
+    if (req.query.page !== undefined) {
+      return res.json(await userList.list({ User, University: require("../models/University") }, role, req.query));
+    }
 
     const users = await User.find({ role })
       .populate("university", "name")
@@ -102,6 +108,30 @@ router.get("/users/:role", auth, isAdmin, async (req, res) => {
   } catch (err) {
     console.error("Error fetching users:", err);
     res.status(500).json({ error: require("../utils/safeError")(err) });
+  }
+});
+
+// feat/admin-paging: every account matching the list's filters, minimal fields ("select all filtered")
+router.get("/users/:role/ids", auth, isAdmin, async (req, res) => {
+  try {
+    if (!userList.ROLES.includes(req.params.role)) return res.status(400).json({ message: "Invalid role specified" });
+    res.json(await userList.ids({ User, University: require("../models/University") }, req.params.role, req.query));
+  } catch (err) {
+    console.error("Error fetching user ids:", err.message);
+    res.status(500).json({ error: require("../utils/safeError")(err) });
+  }
+});
+
+// feat/admin-paging: the list's export, every matching row streamed as CSV (never loaded into one array)
+router.get("/users/:role/export.csv", auth, isAdmin, async (req, res) => {
+  if (!userList.ROLES.includes(req.params.role)) return res.status(400).json({ message: "Invalid role specified" });
+  try {
+    const n = await userList.csv({ User, University: require("../models/University") }, req.params.role, req.query, res);
+    console.log(`[admin] users export: ${req.params.role}, ${n} rows`);
+  } catch (err) {
+    console.error("Error exporting users:", err.message);
+    if (!res.headersSent) res.status(500).json({ error: require("../utils/safeError")(err) });
+    else res.end();
   }
 });
 
@@ -1316,6 +1346,8 @@ router.post('/broadcast/app-update', auth, isAdmin, async (req, res) => {
 require("../middleware/adminAccess").applyPermissions(router, {
   "GET /users/all": "students.view",
   "GET /users/:role": "students.view",
+  "GET /users/:role/ids": "students.view",
+  "GET /users/:role/export.csv": "data.export",
   "GET /users/details/:id": "students.view",
   "GET /users/password/:id": "students.view",
   "POST /approve-user/:id": "students.verify",
