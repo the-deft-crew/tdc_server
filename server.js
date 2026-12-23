@@ -311,7 +311,7 @@ app.use("/api/promo-codes", require("./routes/promoCode.routes"));
 app.use("/api/shopify-app", require("./middleware/shopifyAppLimit")); // per-address limit (the tdc Shopify app, server to server)
 app.use("/api/shopify-app", require("./routes/shopifyApp.routes"));
 app.use("/api/branches", require("./routes/branch.routes"));
-app.use("/api/v1", require("./chat-service/dist/routes/index").default);
+app.use("/api/v1", require("./middleware/aiChatGate"), require("./chat-service/dist/routes/index").default); // fix/security-hotfix (H5): signed in, not suspended, per-minute limit, daily cap on paid calls
 
 // ============ SKILLSWAP ROUTES ============
 app.use('/api/professional-profile', require('./routes/professionalProfile.routes'));

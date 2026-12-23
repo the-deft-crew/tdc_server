@@ -156,6 +156,8 @@ router.post("/jobs/:id/report", fromSite(), reportLimit, wrap(async (req, res) =
 
 // ---------- signing in ----------
 // loginGuard counts by address: here the visitor's (the forwarder's), never Vercel's shared one
+let jobsDummy = null;
+const jobsDummyHash = () => jobsDummy || (jobsDummy = bcrypt.hashSync(crypto.randomBytes(16).toString("hex"), 10));
 const guardReq = (req) => ({ headers: { "x-forwarded-for": visitorAddress(req) }, socket: {} });
 
 router.post("/login", fromSite(), wrap(async (req, res) => {
@@ -166,7 +168,8 @@ router.post("/login", fromSite(), wrap(async (req, res) => {
   if (lock.locked) return loginGuard.reply(res, lock);
   if (!email || !password) return fail(res, 400, "MISSING_FIELDS", "enter your email and password");
   const user = await User.findOne({ email }).select(`+password ${ME_FIELDS}`).populate("university", "name");
-  const match = user ? await bcrypt.compare(password, user.password || "") : false;
+  // fix/security-hotfix: a real bcrypt check even with no account, so a wrong e-mail takes as long as a wrong password
+  const match = await bcrypt.compare(password, user?.password || jobsDummyHash());
   if (!match) { loginGuard.fail(g, email); return fail(res, 401, "WRONG_LOGIN", "wrong email or password"); }
   loginGuard.success(g, email);
   // after the password check, so a wrong password never reveals what kind of account it is

@@ -61,6 +61,11 @@ const bookingSchema = new mongoose.Schema({
     default: Date.now,
   },
   adminNotes: String,
+  // fix/security-hotfix (H1): who set the status and when (PUT /api/admin/bookings/:id): the approval record
+  statusSetBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  statusSetAt: Date,
+  confirmedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  confirmedAt: Date,
 }, {
   timestamps: true,
 });

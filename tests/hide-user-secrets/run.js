@@ -245,8 +245,8 @@ async function main() {
   await check("Woo webhook: good signature accepted", async () => { const r = await call("POST", "/api/webhooks/confirm", { raw: wooBody, headers: { "x-webhook-signature": hmacHex("whsec_SEED", wooBody) } }); return { ok: r.status !== 403, detail: `${r.status} ${r.json?.message || ""}` }; });
   const shopBody = JSON.stringify({ id: 5001, name: "#5001", total_price: "1000.00", subtotal_price: "1000.00", total_discounts: "200.00", discount_codes: [{ code: "SEEDSHOP1", amount: "200.00" }], customer: { email: "x@test.local" } });
   const shopHeaders = (sig) => ({ "x-shopify-hmac-sha256": sig, "x-shopify-shop-domain": "seed-shop.myshopify.com", "x-shopify-topic": "orders/create" });
-  await check("Shopify webhook: bad signature rejected (secret loaded)", async () => { const r = await call("POST", "/api/webhooks/shopify/confirm", { raw: shopBody, headers: shopHeaders("bad") }); return { ok: r.status === 403, detail: `${r.status} ${r.json?.message || ""}` }; });
-  await check("Shopify webhook: good signature accepted", async () => { const r = await call("POST", "/api/webhooks/shopify/confirm", { raw: shopBody, headers: shopHeaders(hmacB64("shpss_SEED", shopBody)) }); return { ok: r.status !== 403, detail: `${r.status} ${r.json?.message || ""}` }; });
+  await check("Shopify webhook: bad signature rejected (secret loaded)", async () => { const r = await call("POST", "/api/webhooks/shopify/confirm", { raw: shopBody, headers: shopHeaders("bad") }); return { ok: r.status === 401, /* fix/security-hotfix: 401 */ detail: `${r.status} ${r.json?.message || ""}` }; });
+  await check("Shopify webhook: good signature accepted", async () => { const r = await call("POST", "/api/webhooks/shopify/confirm", { raw: shopBody, headers: shopHeaders(hmacB64("shpss_SEED", shopBody)) }); return { ok: r.status !== 401 && r.status !== 403, detail: `${r.status} ${r.json?.message || ""}` }; });
   await check("push: sendToUser finds the device token", async () => {
     pushes.length = 0;
     await push.sendToUser(String(ids.student), "hi", "test", { type: "System" });

@@ -80,6 +80,9 @@ const assistBudget = dayBudget("assist", "RATE_LIMIT_RESUME_ASSIST_DAY_MAX", 30)
 const transcribeBudget = dayBudget("transcribe", "RATE_LIMIT_TRANSCRIBE_DAY_MAX", 40);
 // feat/coach-agent: one per student message to the coach agent (taps on its buttons are free)
 const agentBudget = dayBudget("agent", "RATE_LIMIT_COACH_AGENT_DAY_MAX", 25);
+// fix/security-hotfix (H5): the AI chat assistant's paid calls (a message or stream, a travel stream, a knowledge
+// search), per student per Karachi day (middleware/aiChatGate.js). RATE_LIMIT_AI_CHAT_DAY_MAX (default 30)
+const chatBudget = dayBudget("chat", "RATE_LIMIT_AI_CHAT_DAY_MAX", 30);
 
 const envKey = (name, part) => `RATE_LIMIT_${name.toUpperCase()}_${part}`;
 const positive = (raw, fallback) => {
@@ -113,4 +116,4 @@ function perUser(name) {
   });
 }
 
-module.exports = { perUser, settings, LIMITS, coachModelBudget, spellBudget, assistBudget, transcribeBudget, agentBudget, dayBudget, karachiDay };
+module.exports = { perUser, settings, LIMITS, coachModelBudget, spellBudget, assistBudget, transcribeBudget, agentBudget, chatBudget, dayBudget, karachiDay };

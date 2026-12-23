@@ -28,6 +28,11 @@ const { sendMail, logMailerStatus } = require("../utils/mailer");
 const OtpCode = require("../models/OtpCode");
 const accountDeletion = require("../services/accountDeletion");
 const loginGuard = require("../services/loginGuard"); // brute-force protection for /login
+// fix/security-hotfix (login): one answer for a wrong e-mail or a wrong password, and a bcrypt check of the same cost
+// (10, as every stored hash) when there is no account, so both take the same time
+const LOGIN_FAILED = "email or password is incorrect";
+let dummyHash = null;
+const loginDummyHash = () => dummyHash || (dummyHash = bcrypt.hashSync(crypto.randomBytes(16).toString("hex"), 10));
 
 logMailerStatus();
 
@@ -234,6 +239,10 @@ router.post("/signup", async (req, res) => {
 
     // 1. Validate required fields
     if (!email || !password || !role) {
+      return res.status(400).json({ error: "Missing required fields" });
+    }
+    // fix/security-hotfix: an object here ({"$ne": null}) would reach findOne as a query operator
+    if (typeof email !== "string" || typeof password !== "string") {
       return res.status(400).json({ error: "Missing required fields" });
     }
     // Public signup only creates these roles. Admin accounts are made by an admin
@@ -475,20 +484,21 @@ if (referrer) {
 // ==========================================
 router.post("/login", async (req, res) => {
   try {
-    const { email, password } = req.body || {};
+    // fix/security-hotfix (login): the e-mail is always a string (an object such as {"$ne": null} can't reach the
+    // query), and a wrong e-mail and a wrong password get the same answer after the same work (a bcrypt check runs
+    // either way), so the login can't be used to find out who has an account.
+    const email = typeof req.body?.email === "string" ? req.body.email.trim() : "";
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
 
     // brute-force protection (services/loginGuard.js): a locked email or address gets 429 before any check
     const lock = loginGuard.check(req, email);
     if (lock.locked) return loginGuard.reply(res, lock);
 
     // password is hidden by default; login needs it for the bcrypt check (the response strips it)
-    const user = await User.findOne({ email }).select("+password").populate("university");
+    const user = email ? await User.findOne({ email }).select("+password").populate("university") : null;
+    const match = await bcrypt.compare(password, user?.password || loginDummyHash());
 
-    if (!user) { loginGuard.fail(req, email); return res.status(404).json({ message: "User not found" }); }
-
-    const match = await bcrypt.compare(String(password || ""), user.password);
-
-    if (!match) { loginGuard.fail(req, email); return res.status(401).json({ message: "Invalid password" }); }
+    if (!user || !match) { loginGuard.fail(req, email); return res.status(401).json({ code: "LOGIN_FAILED", message: LOGIN_FAILED }); }
     loginGuard.success(req, email);
 
     // suspended / banned (only while the accountStatusEnforce flag is on; admins never), after the password check so a

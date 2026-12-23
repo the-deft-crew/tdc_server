@@ -88,7 +88,7 @@ const login = (k, pw = PW) => call("POST", "/api/auth/login", { body: { email: e
   r = await login("ban");
   check("login, banned, right password → 403 ACCOUNT_BANNED, no token", r.status === 403 && r.json?.code === "ACCOUNT_BANNED" && !r.json?.token, r.text);
   r = await login("ban", "wrong-password");
-  check("login, banned, wrong password → only 'Invalid password' (status not revealed)", r.status === 401 && !r.json?.code && !/closed|paused/.test(r.text), r.text);
+  check("login, banned, wrong password → only the one wrong-login answer (status not revealed; fix/security-hotfix: LOGIN_FAILED)", r.status === 401 && r.json?.code === "LOGIN_FAILED" && !/closed|paused/.test(r.text), r.text);
   r = await login("susExp");
   check("login, suspension over → token", r.status === 200 && !!r.json?.token, r.text.slice(0, 120));
   r = await login("adminBan");

@@ -12,7 +12,7 @@ const mongoose = require("mongoose");
 const schema = new mongoose.Schema(
   {
     user: { type: String, required: true, maxlength: 40 },
-    kind: { type: String, required: true, enum: ["coach", "spell", "assist", "transcribe", "agent"] },
+    kind: { type: String, required: true, enum: ["coach", "spell", "assist", "transcribe", "agent", "chat"] },
     day: { type: String, required: true, maxlength: 10 }, // "2026-12-13", Karachi time
     n: { type: Number, default: 0, min: 0 },
     expiresAt: { type: Date, required: true },

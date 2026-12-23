@@ -2536,138 +2536,70 @@ router.get('/stories/visibility-status/:targetUserId', auth, async (req, res) =>
 });
 
 // -------------------- USER & CONNECTIONS --------------------
-// -------------------- USER SEARCH (STUDENTS ONLY) - FIXED NULL SAFETY --------------------
-router.get('/users/search', async (req, res) => {
+// -------------------- USER SEARCH (STUDENTS ONLY) --------------------
+// fix/security-hotfix (H4): signed-in students only (it used to be public, so the block list and the viewer's campus
+// rules never applied). Hidden: the viewer, anyone the viewer blocked, anyone who blocked the viewer, suspended
+// accounts and campus-rule exclusions. q is matched as plain text (escaped), at least 2 characters; at most 20 a page.
+const SEARCH_MAX_LIMIT = 20;
+const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+router.get('/users/search', auth, async (req, res) => {
   try {
-    const { q, page = 1, limit = 20 } = req.query;
-    
-    if (!q || q.trim().length < 2) {
-      return res.json({ users: [], hasMore: false, total: 0 });
-    }
+    if (isGuestReq(req) || !req.user?._id) return res.status(401).json({ code: 'SIGN_IN_REQUIRED', message: 'Sign in to search for people.' });
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(SEARCH_MAX_LIMIT, Math.max(1, parseInt(req.query.limit, 10) || SEARCH_MAX_LIMIT));
+    if (q.length < 2) return res.json({ users: [], hasMore: false, total: 0, page, limit });
 
-    const searchRegex = new RegExp(q.trim(), 'i');
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-    
-    // Build query - only students
+    const me = req.user._id;
+    const searchRegex = new RegExp(escapeRegex(q), 'i');
+    const skip = (page - 1) * limit;
+
+    // blocked either way: mine and theirs
+    const blocks = await BlockedUser.find({ $or: [{ userId: me }, { blockedUserId: me }] }).select('userId blockedUserId').lean();
+    const hidden = new Set([String(me)]);
+    for (const b of blocks) { hidden.add(String(b.userId)); hidden.add(String(b.blockedUserId)); }
+    hidden.delete('undefined'); hidden.delete('null');
+
     const query = {
-      $or: [
-        { name: searchRegex },
-        { headline: searchRegex },
-        { 'university.name': searchRegex }
-      ],
-      role: 'student'
+      $or: [{ name: searchRegex }, { headline: searchRegex }, { 'university.name': searchRegex }],
+      role: 'student',
+      _id: { $nin: [...hidden] },
     };
-
-    // If authenticated, exclude current user and blocked users
-    if (req.user && req.user._id) {
-      query._id = { $ne: req.user._id };
-      
-      // Get blocked users
-      try {
-        const blockedUsers = await BlockedUser.find({ userId: req.user._id })
-          .select('blockedUserId');
-        const blockedUserIds = blockedUsers
-          .map(b => b.blockedUserId ? b.blockedUserId.toString() : null)
-          .filter(id => id !== null);
-        
-        if (blockedUserIds.length > 0) {
-          query._id = { $ne: req.user._id, $nin: blockedUserIds };
-        }
-      } catch (err) {
-        console.error("Error fetching blocked users:", err);
-        // Continue without blocking
-      }
-    }
-
     // feat/account-suspension: suspended accounts don't show in search
     const hiddenUsers = await require("../services/suspension").ownerNin("_id");
     if (hiddenUsers._id) query.$and = [...(query.$and || []), hiddenUsers];
+    // fix/security-hotfix (H4): and in search always, flag or not: no banned account, no suspension still running
+    query.$nor = [{ accountStatus: 'banned' }, { accountStatus: 'suspended', $or: [{ suspensionExpiry: null }, { suspensionExpiry: { $gt: new Date() } }] }];
     { const campusNin = require("../services/universityRules").nin("social", "_id", req.userId); if (campusNin._id) query.$and = [...(query.$and || []), campusNin]; } // feat/university-rules
 
-    // Get total count for pagination
     const total = await User.countDocuments(query);
-    
-    // Fetch users with null-safe operations
     const users = await User.find(query)
       .select('name profileImage headline university followers role connections')
       .populate('university', 'name')
       .skip(skip)
-      .limit(parseInt(limit))
+      .limit(limit)
       .lean();
 
-    // Get current user's connections for mutual friends (if authenticated)
-    let currentConnections = [];
-    if (req.user && req.user._id) {
-      try {
-        const currentUser = await User.findById(req.user._id).select('connections');
-        if (currentUser && currentUser.connections) {
-          currentConnections = currentUser.connections
-            .filter(id => id !== null && id !== undefined)
-            .map(id => id.toString());
-        }
-      } catch (err) {
-        console.error("Error fetching current user connections:", err);
-      }
-    }
-    
-    // Process users with null safety
-    const usersWithMutual = users.map(user => {
-      // SAFE: Get user connections with null checks
-      let userConnections = [];
-      try {
-        if (user.connections && Array.isArray(user.connections)) {
-          userConnections = user.connections
-            .filter(id => id !== null && id !== undefined)
-            .map(id => id.toString());
-        }
-      } catch (err) {
-        // If connections fails, use empty array
-        userConnections = [];
-      }
-      
-      // Calculate mutual friends safely
-      let mutualFriends = 0;
-      try {
-        if (currentConnections.length > 0 && userConnections.length > 0) {
-          mutualFriends = userConnections.filter(id => 
-            currentConnections.includes(id)
-          ).length;
-        }
-      } catch (err) {
-        mutualFriends = 0;
-      }
-      
-      // SAFE: Remove connections from response
-      const { connections, ...userWithoutConnections } = user;
-      
+    const meDoc = await User.findById(me).select('connections').lean();
+    const mine = new Set((meDoc?.connections || []).filter(Boolean).map(String));
+    const usersWithMutual = users.map((user) => {
+      const { connections, ...rest } = user;
+      const mutualFriends = (connections || []).filter(Boolean).map(String).filter((id) => mine.has(id)).length;
       return {
-        ...userWithoutConnections,
-        mutualFriends: mutualFriends || 0,
+        ...rest,
+        mutualFriends,
         role: user.role || 'student',
         followers: user.followers || 0,
         profileImage: user.profileImage || '',
         headline: user.headline || '',
-        university: user.university || null
+        university: user.university || null,
       };
     });
 
-    const hasMore = total > skip + users.length;
-
-    res.json({
-      users: usersWithMutual,
-      hasMore: hasMore,
-      total: total,
-      page: parseInt(page),
-      limit: parseInt(limit)
-    });
-
+    res.json({ users: usersWithMutual, hasMore: total > skip + users.length, total, page, limit });
   } catch (err) {
-    console.error("[Search Error]:", err.message);
-    console.error("[Search Stack]:", err.stack);
-    res.status(500).json({ 
-      error: "Search failed", 
-      details: err.message 
-    });
+    console.error("[Search Error]:", err.name || "Error");
+    res.status(500).json({ error: "Search failed" });
   }
 });
 

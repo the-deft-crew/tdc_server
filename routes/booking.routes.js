@@ -3,23 +3,62 @@ const express = require('express');
 const router = express.Router();
 const Booking = require('../models/Booking');
 const authMiddleware = require('../middleware/auth.middleware');
+const Package = require('../models/Package');
+const { isValidObjectId } = require('mongoose');
 const { track } = require('../services/engagement');
+
+// fix/security-hotfix (H1): the server decides what a booking costs and its status. Only these fields come from the
+// app; the package (name, category, location, price) is read from the database, the status is always "pending"
+// (an admin confirms it: PUT /api/admin/bookings/:id) and the total is price x travellers x PKR_PER_USD. Package
+// prices are in US dollars; the app shows and stores the total in rupees at the same fixed rate (BookingScreen.js).
+const PKR_PER_USD = 280;
+const MAX_TRAVELERS = 50;
+const PAYMENT_METHODS = ['Cash on Delivery', 'Credit Card', 'Bank Transfer'];
+const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+/** what a booking is made of: only the fields a student may choose, plus everything the server works out */
+function bookingFrom(body, user, pkg) {
+  const travelers = Number(body.numberOfTravelers);
+  const travelDate = new Date(body.travelDate);
+  if (!Number.isInteger(travelers) || travelers < 1 || travelers > MAX_TRAVELERS) return { error: `numberOfTravelers must be a whole number from 1 to ${MAX_TRAVELERS}` };
+  if (Number.isNaN(travelDate.getTime())) return { error: 'travelDate is not a date' };
+  const paymentMethod = PAYMENT_METHODS.includes(body.paymentMethod) ? body.paymentMethod : 'Cash on Delivery';
+  const price = Number(pkg.price) || 0;
+  return {
+    data: {
+      userId: user._id,
+      packageId: pkg._id,
+      packageName: pkg.name,
+      packageCategory: pkg.category,
+      packageLocation: pkg.location,
+      packagePrice: price,
+      customerName: str(body.customerName, 120) || user.name,
+      customerEmail: str(body.customerEmail, 200) || user.email,
+      customerPhone: str(body.customerPhone, 40),
+      travelDate,
+      numberOfTravelers: travelers,
+      totalAmount: Math.round(price * travelers * PKR_PER_USD),
+      specialRequests: str(body.specialRequests, 1000),
+      paymentMethod,
+      status: 'pending',
+    },
+  };
+}
+
 // Create new booking
 router.post('/', authMiddleware, async (req, res) => {
   try {
-    console.log('Creating booking for user:', req.userId);
-    
-    const bookingData = {
-      ...req.body,
-      userId: req.user._id,
-      customerEmail: req.body.customerEmail || req.user.email,
-      customerName: req.body.customerName || req.user.name,
-    };
-    
-    const booking = new Booking(bookingData);
+    const body = req.body || {};
+    const packageId = String(body.packageId || '');
+    if (!isValidObjectId(packageId)) return res.status(400).json({ message: 'packageId is not valid' });
+    const pkg = await Package.findById(packageId).select('name category location price').lean();
+    if (!pkg) return res.status(404).json({ message: 'Package not found' });
+    const { data, error } = bookingFrom(body, req.user, pkg);
+    if (error) return res.status(400).json({ message: error });
+
+    const booking = new Booking(data);
     await booking.save();
-    
-    console.log('Booking created successfully:', booking._id);
+
     try {
   await track(req.user._id, 'trip_booked', {
     meta: { bookingId: booking._id.toString(), packageId: booking.packageId.toString() },
@@ -111,3 +150,5 @@ router.put('/cancel/:id', authMiddleware, async (req, res) => {
 
 
 module.exports = router;
+module.exports.bookingFrom = bookingFrom;
+module.exports.PKR_PER_USD = PKR_PER_USD;

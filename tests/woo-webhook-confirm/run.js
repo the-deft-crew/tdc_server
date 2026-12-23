@@ -74,7 +74,8 @@ app.use("/api/webhooks", reqS("./routes/webhook.routes"));
 // ---------- seed ----------
 const oid = () => new mongoose.Types.ObjectId();
 const SECRET_A = "whsec_brand_a_0123456789", SECRET_K = "whsec_brand_k_9876543210", SHOP_SECRET = "shpss_brand_s_5555";
-const ids = { A: oid(), N: oid(), K: oid(), H: oid(), S: oid(), st: oid(), offA: oid(), offN: oid(), offK: oid(), offH: oid(), offS: oid() };
+const OTHER_SECRET = "shpss_brand_u_7777";
+const ids = { A: oid(), N: oid(), K: oid(), H: oid(), S: oid(), T: oid(), U: oid(), st: oid(), offA: oid(), offN: oid(), offK: oid(), offH: oid(), offS: oid() };
 const user = (id, role, name, extra = {}) => ({ _id: id, name, email: `${name}@test.local`, password: "$2a$04$seedhashseedhashseedhashseedhashseedhashseedhashseedha", role, status: "Verified", accountStatus: "active", createdAt: new Date(), updatedAt: new Date(), ...extra });
 fake.seed("users", [
   user(ids.A, "brand", "brandA", { brandName: "Alpha", webhookSecret: SECRET_A }),
@@ -82,6 +83,9 @@ fake.seed("users", [
   user(ids.K, "brand", "brandK", { brandName: "Kappa", webhookSecret: SECRET_K, websiteUrl: "https://store.example/", wooConsumerKey: "ck_store_key", wooConsumerSecret: "cs_store_secret" }),
   user(ids.H, "brand", "brandH", { brandName: "Hotel", webhookSecret: "whsec_h", websiteUrl: "http://store.example", wooConsumerKey: "ck_store_key", wooConsumerSecret: "cs_store_secret" }),
   user(ids.S, "brand", "brandS", { brandName: "ShopCo", shopifyStoreUrl: "shopco.myshopify.com", shopifyWebhookSecret: SHOP_SECRET }),
+  // fix/security-hotfix (H2): a shop with no own secret, and another shop with its own secret
+  user(ids.T, "brand", "brandT", { brandName: "NoOwnSecret", shopifyStoreUrl: "https://nosecret.myshopify.com/" }),
+  user(ids.U, "brand", "brandU", { brandName: "OtherShop", shopifyStoreUrl: "other.myshopify.com", shopifyWebhookSecret: OTHER_SECRET }),
   user(ids.st, "student", "sana"),
 ]);
 const offer = (id, brand) => ({ _id: id, brand, title: "deal", discountPercentage: 20, category: "Cafe & Coffee", redemptions: [], claimedBy: [], promoCodesGenerated: [], createdAt: new Date(), updatedAt: new Date() });
@@ -188,11 +192,32 @@ const say = (...a) => process.stdout.write(a.join(" ") + "\n");
   const shopBody = (c2, id) => JSON.stringify({ id, name: `#${id}`, total_price: "1000.00", discount_codes: [{ code: c2 }] });
   let raw = shopBody("SHPA99999", 301);
   r = await post("/api/webhooks/shopify/confirm", raw, { "x-shopify-shop-domain": "shopco.myshopify.com", "x-shopify-topic": "orders/paid" });
-  c("Shopify: no signature → 403, code still active (used to be accepted)", r.status === 403 && promo("SHPA99999").status === "active", `${r.status} ${r.text}`);
+  c("Shopify: no signature → 401, code still active (used to be accepted)", r.status === 401 && promo("SHPA99999").status === "active", `${r.status} ${r.text}`);
   r = await post("/api/webhooks/shopify/confirm", raw, { "x-shopify-shop-domain": "shopco.myshopify.com", "x-shopify-hmac-sha256": b64("wrong", raw) });
-  c("Shopify: wrong signature → 403", r.status === 403 && promo("SHPA99999").status === "active");
+  c("Shopify: wrong signature → 401", r.status === 401 && promo("SHPA99999").status === "active");
   r = await post("/api/webhooks/shopify/confirm", raw, { "x-shopify-shop-domain": "shopco.myshopify.com", "x-shopify-hmac-sha256": b64(SHOP_SECRET, raw) });
   c("Shopify: good signature → accepted, code used", r.status === 200 && promo("SHPA99999").status === "used", `${r.status} ${r.text.slice(0, 120)}`);
+
+  // -- fix/security-hotfix (H2): the shop's own secret only, and only that brand's codes
+  raw = shopBody("SHPB00000", 302);
+  process.env.SHOPIFY_CLIENT_SECRET = "app_wide_secret_1234"; process.env.SHOPIFY_WEBHOOK_SECRET = "app_wide_secret_5678";
+  r = await post("/api/webhooks/shopify/confirm", raw, { "x-shopify-shop-domain": "nosecret.myshopify.com", "x-shopify-hmac-sha256": b64("app_wide_secret_1234", raw) });
+  c("H2: a shop without its own secret, signed with the app-wide secret → 401, code untouched", r.status === 401 && promo("SHPB00000").status === "active", `${r.status} ${r.text}`);
+  r = await post("/api/webhooks/shopify/confirm", raw, { "x-shopify-shop-domain": "shopco.myshopify.com", "x-shopify-hmac-sha256": b64("app_wide_secret_1234", raw) });
+  c("H2: the right shop signed with the app-wide secret (not its own) → 401", r.status === 401 && promo("SHPB00000").status === "active", `${r.status}`);
+  r = await post("/api/webhooks/shopify/confirm", raw, { "x-shopify-shop-domain": "other.myshopify.com", "x-shopify-hmac-sha256": b64(OTHER_SECRET, raw) });
+  c("H2: another shop, correctly signed with its own secret, sends ShopCo's code → 401, code untouched", r.status === 401 && promo("SHPB00000").status === "active", `${r.status} ${r.text}`);
+  r = await post("/api/webhooks/shopify/confirm", raw, { "x-shopify-shop-domain": "unknown.myshopify.com", "x-shopify-hmac-sha256": b64(SHOP_SECRET, raw) });
+  c("H2: an unknown shop → 401", r.status === 401 && promo("SHPB00000").status === "active", `${r.status}`);
+  r = await post("/api/webhooks/shopify/confirm", raw, { "x-shopify-shop-domain": ".*", "x-shopify-hmac-sha256": b64(SHOP_SECRET, raw) });
+  c("H2: a regex as the shop domain matches nobody → 401", r.status === 401 && promo("SHPB00000").status === "active", `${r.status}`);
+  r = await post("/api/webhooks/shopify/confirm", raw, { "x-shopify-hmac-sha256": b64(SHOP_SECRET, raw) });
+  c("H2: no shop header → 401", r.status === 401, `${r.status}`);
+  r = await post("/api/webhooks/shopify/confirm", raw, { "x-shopify-shop-domain": "https://ShopCo.myshopify.com/", "x-shopify-hmac-sha256": b64(SHOP_SECRET, raw) });
+  c("H2: the shop's own secret and its own code → accepted (domain normalised)", r.status === 200 && promo("SHPB00000").status === "used", `${r.status} ${r.text.slice(0, 120)}`);
+  delete process.env.SHOPIFY_CLIENT_SECRET; delete process.env.SHOPIFY_WEBHOOK_SECRET;
+  const refusedLines = logLines.filter((l) => l.includes("[shopify-webhook] refused"));
+  c("H2: every refusal logs a count with a reason, never the shop or the code", refusedLines.length >= 7 && refusedLines.every((l) => /reason=\w+ count=\d+ total=\d+/.test(l) && !/myshopify|SHPB|SHPA/.test(l)), refusedLines.slice(0, 2).join(" | "));
 
   // -- rate limit (a separate client address)
   process.env.WEBHOOK_CONFIRM_RATE_LIMIT = "3";
