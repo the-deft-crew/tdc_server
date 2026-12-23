@@ -446,6 +446,13 @@ userSchema.index({ accountStatus: 1 });
 userSchema.index({ "suspension.liftNoticePending": 1 }, { partialFilterExpression: { "suspension.liftNoticePending": true } });
 userSchema.index({ blockedUsers: 1 });
 userSchema.index({ 'pushTokens.token': 1 });
+// feat/admin-paging: the admin lists (services/admin/userList.js) page by role, sorted by one of these, any case
+// (the same collation as the query, or MongoDB can't use them). createdAt also serves the default newest-first.
+for (const field of ["name", "email", "brandName", "companyName", "rollNo"]) {
+  userSchema.index({ role: 1, [field]: 1, _id: 1 }, { collation: { locale: "en", strength: 2 } });
+}
+userSchema.index({ role: 1, createdAt: -1, _id: 1 }, { collation: { locale: "en", strength: 2 } });
+userSchema.index({ role: 1, referralCount: -1, _id: 1 }, { collation: { locale: "en", strength: 2 } });
 
 // --- PRE-SAVE HOOK: AUTOMATIC REFERRAL CODE GENERATION ---
 userSchema.pre("save", async function () {
