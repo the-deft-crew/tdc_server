@@ -172,67 +172,59 @@ router.post("/confirm", confirmLimit, async (req, res) => {
 
 // ==================== SHOPIFY ORDER CONFIRMATION WEBHOOK ====================
 // POST /api/webhooks/shopify/confirm
-// Called automatically by Shopify when orders/paid fires
+// Called by Shopify when orders/paid fires, for a brand that set this up with its own webhook secret.
+// fix/security-hotfix (H2): the shop decides everything. x-shopify-shop-domain names the shop; the brand is the one
+// whose shopifyStoreUrl is exactly that shop; the body must be signed with THAT brand's shopifyWebhookSecret (never
+// the app-wide Shopify secret: every shop on the tdc app signs with that one); and only that brand's codes are
+// touched. Anything else (no shop, unknown shop, no own secret, a wrong signature, another brand's code) → 401, the
+// same answer each time, and a count in the log (never the shop, the code or the order).
+// The tdc Shopify app's own order path is /api/shopify-app/order-webhook (API key), not this route.
+const shopHost = (v) => String(v || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+const SHOPIFY_REFUSED = {};
+function refuseShopify(res, reason) {
+  SHOPIFY_REFUSED[reason] = (SHOPIFY_REFUSED[reason] || 0) + 1;
+  const total = Object.values(SHOPIFY_REFUSED).reduce((a, b) => a + b, 0);
+  console.warn(`[shopify-webhook] refused reason=${reason} count=${SHOPIFY_REFUSED[reason]} total=${total}`);
+  return res.status(401).json({ success: false, message: "Webhook not accepted" });
+}
+
+/** the brand whose Shopify store is exactly this shop (with its own webhook secret), or null */
+async function brandForShop(shop) {
+  if (!/^[a-z0-9][a-z0-9.-]{1,250}$/.test(shop)) return null;
+  const esc = shop.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const candidates = await User.find({ role: "brand", shopifyStoreUrl: { $regex: `^(https?://)?${esc}/?$`, $options: "i" } })
+    .select("+shopifyWebhookSecret shopifyStoreUrl").limit(2).lean();
+  const exact = candidates.filter((b) => shopHost(b.shopifyStoreUrl) === shop);
+  return exact.length === 1 ? exact[0] : null; // two brands on one shop: refuse rather than guess
+}
+
 router.post("/shopify/confirm", async (req, res) => {
   try {
     const incomingSignature = req.headers["x-shopify-hmac-sha256"];
-    const shopDomain = req.headers["x-shopify-shop-domain"];
+    const shop = shopHost(req.headers["x-shopify-shop-domain"]);
+    if (!shop) return refuseShopify(res, "no_shop");
 
-    console.log("📨 Shopify Webhook Received:", {
-      shopDomain,
-      topic: req.headers["x-shopify-topic"],
-      hasSignature: !!incomingSignature,
-      timestamp: new Date().toISOString()
-    });
+    // STEP 1: the brand linked to this shop, and its own secret (no fallback)
+    const brand = await brandForShop(shop);
+    if (!brand) return refuseShopify(res, "unknown_shop");
+    if (!brand.shopifyWebhookSecret) return refuseShopify(res, "no_brand_secret");
 
-    const order = req.body || {};
-    const discountCodes = order.discount_codes || [];
-
-    if (discountCodes.length === 0) {
-      console.log("ℹ️ Shopify Webhook: No discount codes found on order #", order.id || order.name);
-      return res.status(200).json({ success: true, message: "No discount code on order" });
-    }
-
-    const appliedCode = discountCodes[0]?.code;
-    if (!appliedCode) {
-      return res.status(200).json({ success: true, message: "Empty discount code string" });
-    }
-
-    // STEP 1: Find the promo code
-    const promoCodeDoc = await PromoCode.findOne({
-      code: appliedCode.toUpperCase().trim()
-    });
-
-    if (!promoCodeDoc) {
-      console.log("❌ Shopify Webhook: Promo code not found in DB:", appliedCode);
-      return res.status(200).json({
-        success: true,
-        message: "Promo code not tracked by app"
-      });
-    }
-
-    // STEP 2: Find the brand
-    let brand = await User.findById(promoCodeDoc.brand).select("+shopifyWebhookSecret");
-    if (!brand && shopDomain) {
-      const cleanDomain = shopDomain.replace(/^https?:\/\//, "").replace(/\/$/, "");
-      brand = await User.findOne({ shopifyStoreUrl: { $regex: new RegExp(cleanDomain, "i") } }).select("+shopifyWebhookSecret");
-    }
-
-    // STEP 3: Validate Webhook Signature
-    const webhookSecret = brand?.shopifyWebhookSecret || process.env.SHOPIFY_CLIENT_SECRET || process.env.SHOPIFY_WEBHOOK_SECRET;
-
-    // Always required: an unsigned request used to skip this check and still mark the code used.
-    const expectedSignature = webhookSecret && req.rawBody
-      ? crypto.createHmac("sha256", webhookSecret).update(req.rawBody).digest()
-      : null;
+    // STEP 2: the signature, before anything about the order is read
+    const expectedSignature = req.rawBody ? crypto.createHmac("sha256", brand.shopifyWebhookSecret).update(req.rawBody).digest() : null;
     const givenSignature = typeof incomingSignature === "string" ? Buffer.from(incomingSignature, "base64") : null;
     if (!expectedSignature || !givenSignature || givenSignature.length !== expectedSignature.length || !crypto.timingSafeEqual(givenSignature, expectedSignature)) {
-      console.log("🔐 Shopify webhook signature missing or wrong");
-      return res.status(403).json({
-        success: false,
-        message: "Invalid Shopify webhook signature"
-      });
+      return refuseShopify(res, "bad_signature");
     }
+
+    const order = req.body || {};
+    const discountCodes = Array.isArray(order.discount_codes) ? order.discount_codes : [];
+    const appliedCode = typeof discountCodes[0]?.code === "string" ? discountCodes[0].code : "";
+    if (!appliedCode) return res.status(200).json({ success: true, message: "No discount code on order" });
+
+    // STEP 3: the code, and it must be this brand's
+    const promoCodeDoc = await PromoCode.findOne({ code: appliedCode.toUpperCase().trim() });
+    if (!promoCodeDoc) return res.status(200).json({ success: true, message: "Promo code not tracked by app" });
+    if (String(promoCodeDoc.brand) !== String(brand._id)) return refuseShopify(res, "other_brand_code");
 
     // STEP 4: Check if already redeemed
     if (promoCodeDoc.status === "used") {

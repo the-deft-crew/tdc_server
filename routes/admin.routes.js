@@ -1154,10 +1154,16 @@ router.get("/bookings/all", auth, isAdmin, async (req, res) => {
 
 router.put("/bookings/:id", auth, isAdmin, async (req, res) => {
   try {
-    const { status, adminNotes } = req.body;
+    const { status, adminNotes } = req.body || {};
+    // fix/security-hotfix (H1): a known status only, and who set it and when (the approval record)
+    if (!['pending', 'confirmed', 'cancelled', 'completed'].includes(status)) return res.status(400).json({ message: 'status must be pending, confirmed, cancelled or completed' });
+    const now = new Date();
+    const set = { status, statusSetBy: req.userId, statusSetAt: now };
+    if (typeof adminNotes === 'string') set.adminNotes = adminNotes.slice(0, 2000);
+    if (status === 'confirmed') Object.assign(set, { confirmedBy: req.userId, confirmedAt: now });
     const booking = await Booking.findByIdAndUpdate(
       req.params.id,
-      { status, adminNotes },
+      { $set: set },
       { returnDocument: 'after' }
     );
 

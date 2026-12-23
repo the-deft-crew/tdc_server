@@ -8,6 +8,10 @@ const attachProfessionalProfiles = require('../utils/attachProfessionalProfiles'
 const { track } = require('../services/engagement');
 const socialPush = require('../services/socialPush');
 
+// fix/security-hotfix (H3): what anyone (signed out too) sees of a listing's owner: never the e-mail or phone.
+// The owner's own routes (create, mine, close) still return their own e-mail.
+const OWNER_PUBLIC = 'name profileImage role';
+
 // Helper function to get user ID consistently
 const getUserId = (req) => {
   return req.userId || req.user?._id || req.user?.id;
@@ -138,7 +142,7 @@ router.get('/', async (req, res) => {
     const skip = (pageNum - 1) * limitNum;
 
     const listings = await Listing.find(query)
-      .populate('ownerId', 'name email profileImage role')
+      .populate('ownerId', OWNER_PUBLIC)
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limitNum)
@@ -220,7 +224,7 @@ router.get('/mine', auth, async (req, res) => {
 router.get('/:id', async (req, res) => {
   try {
     const listing = await Listing.findById(req.params.id)
-      .populate('ownerId', 'name email profileImage role')
+      .populate('ownerId', OWNER_PUBLIC)
       .lean();
       
     // feat/account-suspension: a suspended owner's listing is hidden
@@ -261,7 +265,7 @@ router.get('/:id/suggested-matches', async (req, res) => {
       'skillOffered.skillName': { $regex: new RegExp(myWantedSkill, 'i') },
       'skillWanted.skillName': { $regex: new RegExp(myOfferedSkill, 'i') }
     })
-    .populate('ownerId', 'name email profileImage role')
+    .populate('ownerId', OWNER_PUBLIC)
     .limit(10)
     .lean();
 

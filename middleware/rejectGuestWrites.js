@@ -49,8 +49,7 @@ const ALLOW = [
   ["POST", /^\/email\/unsubscribe\/[A-Za-z0-9._-]{1,500}(\/resubscribe)?\/?$/], // (the route checks the signature)
   // the daily streak warnings: a scheduled job with CRON_SECRET (or an admin)
   ["POST", /^\/engagement\/streak\/expiry-warnings\/send\/?$/i],
-  // the chat service's knowledge search (read-only)
-  ["POST", /^\/v1\/knowledge\/search\/?$/i],
+  // (fix/security-hotfix H5: the chat service's knowledge search is no longer open to guests: it pays OpenAI)
   // feat/jobs-public-api: the jobs site (jobs.gettdc.pk, routes/jobsWeb.routes.js; flag jobsSiteV1): a student logs in
   // (loginGuard: per e-mail and per visitor address), logs out (clears the cookie), and anyone can report a job (5 an
   // hour per visitor, one per person per job). Each needs the jobs site's forwarder secret and Origin.
