@@ -16,7 +16,7 @@ const auth = require("../middleware/auth.middleware");
 const User = require("../models/User");
 const revenue = require("../services/brandRevenue");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const GENERIC_500 = "Something went wrong. Please try again.";
 
 async function requireBrand(req, res, next) {

@@ -1,5 +1,5 @@
 const express = require("express");
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const User = require("../models/User");
 const authMiddleware = require("../middleware/auth.middleware");
 const { upload } = require("../config/cloudinary");

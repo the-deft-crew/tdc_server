@@ -11,7 +11,7 @@ const crypto = require("crypto");
 const { rateLimit } = require("express-rate-limit");
 const { clientIp } = require("../services/loginGuard");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 
 let warnedNoSecret = false;
 /** true when the header is Shopify's signature of this raw body (length-safe, constant time) */

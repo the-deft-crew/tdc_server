@@ -23,7 +23,7 @@ const sessions = require("../services/adminSessions");
 const adminLog = require("../services/adminActionLog");
 const P = require("../config/adminPermissions");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const isId = (v) => /^[0-9a-f]{24}$/i.test(String(v || ""));
 const fail = (res, status, code, message) => res.status(status).json({ success: false, code, message });
 const ok = (res, data) => res.json({ success: true, data });
@@ -218,7 +218,7 @@ router.get("/shadow", async (req, res) => {
 require("../middleware/adminAccess").applyPermissions(router, Object.fromEntries(router.stack.filter((l) => l.route).flatMap((l) => Object.keys(l.route.methods).map((m) => [`${m.toUpperCase()} ${l.route.path}`, "team.manage"]))), "adminTeam.routes.js");
 
 // ---------- /api/admin/me: an admin's own access and sessions (any admin whose access isn't paused) ----------
-const adminMe = express.Router();
+const adminMe = require("../middleware/objectIdParams")(express.Router());
 adminMe.use(auth, gate);
 adminMe.get("/access", (req, res) => ok(res, {
   level: access.levelOf(req.user), permissions: access.permissionsOf(req.user), template: req.user.adminAccess?.roleTemplate || null,

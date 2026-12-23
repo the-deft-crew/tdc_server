@@ -128,7 +128,7 @@ const FORM = {
   r = await call("POST", `/api/admin/crew/web-applications/${oid()}/review`, { tok: T.admin, body: { status: "approved" } });
   check("an unknown id: 404", r.status === 404);
   r = await call("POST", "/api/admin/crew/web-applications/not-an-id/review", { tok: T.admin, body: { status: "approved" } });
-  check("not an id: 404", r.status === 404);
+  check("not an id→ 400 INVALID_ID (fix/api-hardening: one id check)", r.status === 400 && r.json?.code === "INVALID_ID");
   r = await call("POST", `/api/admin/crew/web-applications/${hina._id}/review`, { tok: T.admin, body: { status: "approved", note: "  called her, starts monday  " } });
   const done = apps().find((x) => x.email === "hina.raza@example.com");
   check("approved: status, note, who and when", r.status === 200 && done.status === "approved" && done.reviewNote === "called her, starts monday" && String(done.reviewedBy) === String(ADMIN) && !!done.reviewedAt);

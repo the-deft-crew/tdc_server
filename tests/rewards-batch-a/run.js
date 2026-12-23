@@ -247,7 +247,7 @@ const GENERIC = "Something went wrong. Please try again.";
   res = await call("DELETE", `/api/admin/engagement/rewards/${ids.RY}`, { tok: T.admin });
   check("a reward with only used / expired codes can be deleted", res.status === 204 && rows("Reward", (r) => same(r._id, ids.RY)).length === 0, `${res.status}`);
   res = await call("DELETE", "/api/admin/engagement/rewards/not-an-id", { tok: T.admin });
-  check("a bad id → 404, no error", res.status === 404);
+  check("a bad id → 400 INVALID_ID, no error (fix/api-hardening: one id check)", res.status === 400 && res.json?.code === "INVALID_ID");
 
   console.log("── brand code checks");
   const brandless = voucherQr.sign(v2Claim._id, "voucher-scan", undefined, 0);

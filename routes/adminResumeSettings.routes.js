@@ -9,7 +9,7 @@ const settings = require("../services/resumeSettings");
 const actionLog = require("../services/adminActionLog");
 const { TEMPLATE_IDS, OFFERED_IDS } = require("../config/resumeTemplates");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 router.use(auth, adminOnly);
 const ok = (res, data) => res.json({ ok: true, data });
 const fail = (res, status, code, message) => res.status(status).json({ ok: false, error: { code, message } });

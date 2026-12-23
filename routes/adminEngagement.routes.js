@@ -3,7 +3,7 @@ const express = require('express');
 const { randomUUID } = require('node:crypto');
 const { recordSafe } = require('../services/domainEvents');
 const { isObjectIdOrHexString } = require('mongoose');
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const auth = require('../middleware/auth.middleware');
 const DailyDrop = require('../models/DailyDrop');
 const DropReaction = require('../models/DropReaction');
@@ -114,7 +114,7 @@ router.post('/test-push', async (req, res) => {
           const r = result?.reason || 'unknown';
           results.reasons[r] = (results.reasons[r] || 0) + 1;
           const tokenCount = (u.pushTokens || []).length;
-          console.warn(`[test-push] ✗ not sent → ${u.email || u._id} | reason=${r} | tokens=${tokenCount}${result?.error ? ` | ${result.error}` : ''}`);
+          console.warn(`[test-push] ✗ not sent → ${require("../utils/logId")(u._id)} | reason=${r} | tokens=${tokenCount}${result?.error ? ` | ${result.error}` : ''}`);
           if (results.details.length < 20) {
             results.details.push({ email: u.email || String(u._id), reason: r, tokens: tokenCount, error: result?.error || null });
           }

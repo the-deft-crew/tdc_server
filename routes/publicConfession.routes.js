@@ -9,7 +9,7 @@ const express = require("express");
 const rateLimit = require("express-rate-limit");
 const share = require("../services/confessionShare");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const pageLimit = rateLimit({
   windowMs: 60 * 1000,
   limit: () => Math.max(1, Number(process.env.RATE_LIMIT_CONFESSION_PAGE_MAX) || 120),
@@ -26,8 +26,9 @@ const headers = (res) => {
 };
 const notFound = (res) => { headers(res); return res.status(404).type("html").send(share.notFoundHtml()); };
 
-router.get("/:id", pageLimit, async (req, res) => {
-  const id = String(req.params.id || "");
+// :shareId, not :id: this public page answers a malformed id with its own 404 page (fix/api-hardening)
+router.get("/:shareId", pageLimit, async (req, res) => {
+  const id = String(req.params.shareId || "");
   if (!/^[0-9a-f]{24}$/i.test(id)) return notFound(res);
   try {
     const c = await share.forPage(id);

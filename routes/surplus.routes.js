@@ -63,7 +63,7 @@ const warnIfNoPickupSecret = (where = "startup") => {
 };
 warnIfNoPickupSecret();
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const isId = (v) => mongoose.Types.ObjectId.isValid(String(v || ""));
 const same = (a, b) => String(a) === String(b);
 

@@ -164,7 +164,7 @@ const strip = (m) => { const { computedAt, ...rest } = m || {}; return rest; };
   r = await ranked(ids.J);
   check("no login: 401", r.status === 401);
   r = await ranked("nope", T.E);
-  check("a bad id: 404", r.status === 404);
+  check("a bad id→ 400 INVALID_ID (fix/api-hardening: one id check)", r.status === 400 && r.json?.code === "INVALID_ID");
   setFlags({ timeline: false });
   r = await ranked(ids.J, T.E);
   check("FLAG_CAREER_TIMELINE off for the employer: 404 MATCHING_OFF", r.status === 404 && r.json?.error?.code === "MATCHING_OFF");

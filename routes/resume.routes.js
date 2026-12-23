@@ -1,5 +1,5 @@
 const express = require('express');
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 // fix/coach-input: resume text the English guard couldn't translate (models/Resume.js) → the friendly line, nothing saved
 const sendNotEnglish = (res, e) => { if (!e || e.code !== 'NOT_ENGLISH') return false; res.status(422).json({ success: false, code: 'NOT_ENGLISH', message: e.message, error: e.message, sections: e.sections || [] }); return true; };
 
@@ -207,7 +207,6 @@ async function fireResumeCreated(userId, resumeId) {
 router.post('/', auth, rejectGuest, checkResumeLimit, async (req, res) => {
   try {
     console.log('📝 Create resume request received');
-    console.log('📊 User ID:', req.user._id);
 
     // 🎯 Count BEFORE this create — needed to know if this is the first resume
     const countBefore = await Resume.countDocuments({ user: req.user._id });

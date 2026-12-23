@@ -150,7 +150,7 @@ const base = "/api/admin/engagement/voucher-groups";
   r = await call("PUT", `${base}/${oid()}`, { tok: T.admin, body: { name: "x", kind: "manual" } });
   check("an unknown group → 404", r.status === 404);
   r = await call("PUT", `${base}/not-an-id`, { tok: T.admin, body: { name: "x", kind: "manual" } });
-  check("a bad id → 404", r.status === 404);
+  check("a bad id → 400 INVALID_ID (fix/api-hardening: one id check)", r.status === 400 && r.json?.code === "INVALID_ID");
 
   console.log("── delete");
   r = await call("DELETE", `${base}/${ids.gManual}`, { tok: T.admin });

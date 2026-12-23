@@ -1,7 +1,8 @@
 // social.routes.js - COMPLETE FIXED VERSION with null safety
 
 const express = require('express');
-const router = express.Router();
+const escRe = require("../utils/escapeRegex"); // fix/api-hardening: user text in a regex is plain text
+const router = require("../middleware/objectIdParams")(express.Router());
 const auth = require('../middleware/auth.middleware');
 // Phase A: the old social reports screens (admin): reading needs safety.view, deciding safety.act
 const REPORTS_PERMISSION = { GET: "safety.view", PUT: "safety.act", POST: "safety.act" };
@@ -377,6 +378,36 @@ router.get('/admin/reports', auth, async (req, res) => {
   }
 });
 
+// fix/api-hardening: before /admin/reports/:reportId, which used to catch "stats" as an id (a 500)
+router.get('/admin/reports/stats', auth, async (req, res) => {
+  try {
+    if (!require("../services/adminAccess").adminCan(req, REPORTS_PERMISSION[req.method] || "safety.view")) {
+      return res.status(403).json({ error: "Admin access required" });
+    }
+
+    const stats = {
+      pending: await Report.countDocuments({ status: 'pending' }),
+      underReview: await Report.countDocuments({ status: 'under_review' }),
+      resolved: await Report.countDocuments({ status: 'resolved' }),
+      rejected: await Report.countDocuments({ status: 'rejected' }),
+      total: await Report.countDocuments(),
+      byReason: await Report.aggregate([
+        { $group: { _id: '$reason', count: { $sum: 1 } } },
+        { $sort: { count: -1 } }
+      ]),
+      byContentType: await Report.aggregate([
+        { $group: { _id: '$contentType', count: { $sum: 1 } } }
+      ])
+    };
+
+    res.json(stats);
+
+  } catch (err) {
+    console.error("Get Report Stats Error:", err);
+    res.status(500).json({ error: "Failed to fetch statistics" });
+  }
+});
+
 router.get('/admin/reports/:reportId', auth, async (req, res) => {
   try {
     if (!require("../services/adminAccess").adminCan(req, REPORTS_PERMISSION[req.method] || "safety.view")) {
@@ -534,34 +565,6 @@ router.post('/admin/reports/:reportId/action', auth, async (req, res) => {
   }
 });
 
-router.get('/admin/reports/stats', auth, async (req, res) => {
-  try {
-    if (!require("../services/adminAccess").adminCan(req, REPORTS_PERMISSION[req.method] || "safety.view")) {
-      return res.status(403).json({ error: "Admin access required" });
-    }
-
-    const stats = {
-      pending: await Report.countDocuments({ status: 'pending' }),
-      underReview: await Report.countDocuments({ status: 'under_review' }),
-      resolved: await Report.countDocuments({ status: 'resolved' }),
-      rejected: await Report.countDocuments({ status: 'rejected' }),
-      total: await Report.countDocuments(),
-      byReason: await Report.aggregate([
-        { $group: { _id: '$reason', count: { $sum: 1 } } },
-        { $sort: { count: -1 } }
-      ]),
-      byContentType: await Report.aggregate([
-        { $group: { _id: '$contentType', count: { $sum: 1 } } }
-      ])
-    };
-
-    res.json(stats);
-
-  } catch (err) {
-    console.error("Get Report Stats Error:", err);
-    res.status(500).json({ error: "Failed to fetch statistics" });
-  }
-});
 
 // ============================================
 // ============ FEED WITH BLOCK CHECK ============
@@ -609,7 +612,7 @@ router.get('/feed', auth, async (req, res) => {
     }
 
     if (search && search.trim() !== "") {
-      const searchRegex = new RegExp(search, 'i');
+      const searchRegex = new RegExp(escRe(search), 'i');
       const matchingUsers = await User.find({ name: searchRegex }).select('_id');
       const matchingUserIds = matchingUsers.map(user => user._id ? user._id.toString() : '').filter(id => id);
       

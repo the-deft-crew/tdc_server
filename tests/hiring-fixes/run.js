@@ -84,7 +84,7 @@ const apply = (jobId, tok) => call("POST", `/api/jobs/apply/${jobId}`, { tok, bo
   r = await call("POST", `/api/jobs/duplicate/${archived}`, { tok: T.S1 });
   check("a student can't duplicate", r.status === 403);
   r = await call("POST", `/api/jobs/duplicate/not-an-id`, { tok: T.E1 });
-  check("a bad id: 404", r.status === 404);
+  check("a bad id→ 400 INVALID_ID (fix/api-hardening: one id check)", r.status === 400 && r.json?.code === "INVALID_ID");
 
   // ---------- CSV ----------
   const tdcJob = oid(), e2Job = oid();

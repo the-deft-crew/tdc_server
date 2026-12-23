@@ -32,7 +32,7 @@ const User = require("../models/User");
 const University = require("../models/University");
 const unis = require("../services/universities");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const isId = (v) => mongoose.Types.ObjectId.isValid(String(v || ""));
 const ok = (req, res, data, status = 200) => res.status(status).json({ success: true, data, requestId: req.id || null });
 const fail = (req, res, status, code, message) => res.status(status).json({ success: false, error: { code, message }, requestId: req.id || null });

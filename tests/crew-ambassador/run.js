@@ -221,7 +221,7 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
   r = await call("GET", `/api/crew/verify/${draft2._id}`);
   check("a draft can't be verified (404)", r.status === 404);
   r = await call("GET", "/api/crew/verify/junk");
-  check("junk id → 404", r.status === 404);
+  check("junk id → 400 INVALID_ID (fix/api-hardening: one id check)", r.status === 400 && r.json?.code === "INVALID_ID");
   r = await call("POST", `/api/admin/crew/credentials/${cert._id}/revoke`, { tok: T.admin });
   check("revoke → revoked, revokedBy", r.status === 200 && r.json.status === "revoked" && same(r.json.revokedBy, ADMIN));
   r = await call("GET", `/api/crew/verify/${cert._id}`);

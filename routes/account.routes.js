@@ -12,7 +12,7 @@ const AccountAppeal = require("../models/AccountAppeal");
 const User = require("../models/User");
 const accountStatus = require("../services/accountStatus");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const SCREEN = { headers: { "x-tdc-suspension": "1" } }; // the screen's fields, whatever the client sent
 const fail = (res, status, code, message) => res.status(status).json({ code, message, error: message });
 const handle = (fn) => async (req, res) => {

@@ -1,6 +1,6 @@
 // routes/skillOffer.routes.js
 const express = require('express');
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const SkillOffer = require('../models/SkillOffer');
 const Listing = require('../models/Listing');
 const Match = require('../models/Match');

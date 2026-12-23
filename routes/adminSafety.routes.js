@@ -25,7 +25,7 @@ const createNotification = require("../utils/notificationHelper");
 const SafetyObservation = require("../models/SafetyObservation");
 const images = require("../services/confessionImages");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 router.use(auth, adminOnly);
 
 const isId = (v) => mongoose.Types.ObjectId.isValid(String(v || ""));

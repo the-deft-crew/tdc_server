@@ -81,20 +81,20 @@ async function creditReferralOnSignup(refereeUserId) {
 async function creditReferral(refereeUserId) {
   if (!refereeUserId) return { credited: false, reason: 'no_id' };
 
-  console.log(`[referral] creditReferral called for referee=${refereeUserId}`);
+  console.log(`[referral] creditReferral called for referee=${require("../../utils/logId")(refereeUserId)}`);
 
   const referee = await User.findById(refereeUserId)
     .select('referredBy name email')
     .lean();
 
   if (!referee) {
-    console.log('[referral] referee not found:', refereeUserId);
+    console.log('[referral] referee not found:', require("../../utils/logId")(refereeUserId));
     return { credited: false, reason: 'referee_not_found' };
   }
 
   if (!referee.referredBy) {
     console.log(
-      `[referral] referee has NO referrer: ${referee.name} (${referee.email})`
+      `[referral] referee has NO referrer: ${require("../../utils/logId")(refereeUserId)}`
     );
     return { credited: false, reason: 'no_referrer' };
   }
@@ -103,7 +103,7 @@ async function creditReferral(refereeUserId) {
   const refereeIdStr = String(refereeUserId);
 
   console.log(
-    `[referral] referrer=${referrerId} referee=${refereeIdStr} (${referee.name})`
+    `[referral] referrer=${require("../../utils/logId")(referrerId)} referee=${require("../../utils/logId")(refereeIdStr)}`
   );
 
   const eventKey = `referral_credited:${refereeIdStr}`;

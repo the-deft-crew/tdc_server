@@ -33,7 +33,7 @@ const life = require("../services/admissions/lifecycle");
 const importer = require("../services/admissions/importer");
 const { readSheet } = require("../utils/importRows");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 const isId = (v) => mongoose.Types.ObjectId.isValid(String(v || "")) && /^[0-9a-f]{24}$/i.test(String(v));
 const ok = (req, res, data, status = 200) => res.status(status).json({ success: true, data, requestId: req.id || null });

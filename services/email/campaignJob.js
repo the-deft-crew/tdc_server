@@ -15,6 +15,9 @@
 //        a refused address (4xx) → that row failed; anything else is tried 3 times
 //      pause / cancel are read again every 10 e-mails. No queued rows left: sent.
 // A restart sends only queued rows: nobody gets a campaign twice. Logs counts only, never an address.
+// fix/api-hardening: each row is claimed atomically (queued → sending) right before it is sent, so two servers in a
+// deploy overlap can't both send it even if both hold the campaign; a row still "sending" after the lease (a crash
+// mid-send: it may have gone out) is marked failed "interrupted", never sent again.
 const mongoose = require("mongoose");
 
 const PER_TICK = 60;
@@ -100,6 +103,11 @@ async function sendSome(c, now, { send, sleep, clock }) {
   const allowance = Math.min(PER_TICK, audience.campaignLimit() - (await campaignSentToday(now)));
   const queuedLeft = await Send.exists({ campaign: c._id, status: "queued" });
   if (!queuedLeft) {
+    // claimed but never marked: another server is sending it now (wait), or one crashed mid-send (failed, not resent)
+    const stale = await Send.updateMany({ campaign: c._id, status: "sending", claimedAt: { $lt: new Date(+now - LEASE_MS) } }, { $set: { status: "failed", reason: "interrupted" } });
+    const stuck = stale?.modifiedCount || 0;
+    if (stuck) await Campaign.updateOne({ _id: c._id }, { $inc: { "counts.failed": stuck } });
+    if (await Send.exists({ campaign: c._id, status: "sending" })) return out;
     const r = await Campaign.updateOne({ _id: c._id, status: "sending" }, { $set: { status: "sent", finishedAt: new Date(), waitUntil: null, waitReason: "" } });
     if (r.modifiedCount) await event("sent", c);
     out.finished = true;
@@ -108,6 +116,8 @@ async function sendSome(c, now, { send, sleep, clock }) {
   if (allowance <= 0) return wait(nextUtcDay(now), "campaign_limit");
 
   const rows = await Send.find({ campaign: c._id, status: "queued" }).sort({ _id: 1 }).limit(allowance).lean();
+  // a claimed row goes back to the queue when nothing was sent (quota, reserve, no provider, a retry)
+  const release = (row, extra = {}) => Send.updateOne({ _id: row._id, status: "sending" }, { $set: { status: "queued", claimedAt: null }, ...extra });
   // unsubscribed after the list was made (news): skipped, never sent
   const sup = c.kind === "important" ? new Set() : new Set((await model("EmailSuppression", "EmailSuppression").find({ _id: { $in: rows.map((r) => r.email) } }).select("_id").lean()).map((x) => x._id));
   const started = clock();
@@ -124,28 +134,32 @@ async function sendSome(c, now, { send, sleep, clock }) {
       await Campaign.updateOne({ _id: c._id }, { $inc: { "counts.skipped.unsubscribed": 1 } });
       continue;
     }
+    // the claim: only one server sends this row
+    const claim = await Send.updateOne({ _id: row._id, status: "queued" }, { $set: { status: "sending", claimedAt: new Date() } });
+    if (!claim.modifiedCount) continue;
     const person = { name: row.firstName, universityName: row.university, city: row.city };
     const unsubscribeUrl = unsub.url(row.email);
     const msg = template.render(c, person, { unsubscribeUrl, manageUrl: unsubscribeUrl });
     try {
       if (i) await sleep(GAP_MS);
       const r = await send({ to: row.email, subject: msg.subject, html: msg.html, text: msg.text, kind: "campaign", ...headersFor(c, unsubscribeUrl, c.replyTo) });
-      await Send.updateOne({ _id: row._id }, { $set: { status: "sent", sentAt: new Date(), providerId: String(r?.id || "").slice(0, 120) }, $inc: { tries: 1 } });
+      await Send.updateOne({ _id: row._id, status: "sending" }, { $set: { status: "sent", sentAt: new Date(), claimedAt: null, providerId: String(r?.id || "").slice(0, 120) }, $inc: { tries: 1 } });
       await Campaign.updateOne({ _id: c._id }, { $inc: { "counts.sent": 1 } });
       out.sent += 1;
       streak = 0;
     } catch (e) {
-      if (e?.code === "EMAIL_DEFERRED") return wait(nextUtcDay(now), "shared_reserve");
-      if (e?.code === "EMAIL_QUOTA") return wait(new Date(+now + HOUR), "provider_quota");
+      if (e?.code === "EMAIL_DEFERRED") { await release(row); return wait(nextUtcDay(now), "shared_reserve"); }
+      if (e?.code === "EMAIL_QUOTA") { await release(row); return wait(new Date(+now + HOUR), "provider_quota"); }
+      if (!e?.code) await release(row);
       if (!e?.code) return wait(new Date(+now + HOUR), "provider_error", String(e?.message || "").slice(0, 200)); // no provider / EMAIL_FROM
       const refused = e.status >= 400 && e.status < 500 && e.status !== 429;
       const tries = (row.tries || 0) + 1;
       if (refused || tries >= MAX_TRIES) {
-        await Send.updateOne({ _id: row._id }, { $set: { status: "failed", reason: refused ? "refused" : "send_failed" }, $inc: { tries: 1 } });
+        await Send.updateOne({ _id: row._id, status: "sending" }, { $set: { status: "failed", claimedAt: null, reason: refused ? "refused" : "send_failed" }, $inc: { tries: 1 } });
         await Campaign.updateOne({ _id: c._id }, { $inc: { "counts.failed": 1 } });
         out.failed += 1;
       } else {
-        await Send.updateOne({ _id: row._id }, { $inc: { tries: 1 } });
+        await release(row, { $inc: { tries: 1 } });
       }
       streak = refused ? 0 : streak + 1;
       if (streak >= 5) return wait(new Date(+now + 15 * 60 * 1000), "provider_error", "the provider failed 5 times in a row");

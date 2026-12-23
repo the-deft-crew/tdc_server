@@ -11,7 +11,7 @@ const auth = require("../middleware/auth.middleware");
 const User = require("../models/User");
 const flags = require("../config/featureFlags");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const guest = (req) => !!req.isGuest || req.userId === "guest-user";
 const meOf = (req) => String(req.user?._id || req.userId || "");
 const notFound = (res) => res.status(404).json({ error: "Not found", message: "Not found" });

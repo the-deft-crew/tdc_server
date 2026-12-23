@@ -12,7 +12,7 @@ const User = require("../models/User");
 const auth = require("../middleware/auth.middleware");
 const unis = require("../services/universities");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const ok = (res, data, status = 200) => res.status(status).json({ success: true, data });
 const fail = (res, status, code, message) => res.status(status).json({ success: false, error: { code, message } });
 const isId = (v) => mongoose.Types.ObjectId.isValid(String(v || ""));

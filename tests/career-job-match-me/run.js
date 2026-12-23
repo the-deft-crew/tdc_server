@@ -148,7 +148,7 @@ const check = (name, ok, detail = "") => { results.push(!!ok); console.log(`${ok
   r = await me(ids.J5, T.S1);
   check("a deleted job: 404", r.status === 404 && r.json?.error?.code === "NOT_FOUND");
   r = await me("not-an-id", T.S1);
-  check("a bad id: 404", r.status === 404);
+  check("a bad id→ 400 INVALID_ID (fix/api-hardening: one id check)", r.status === 400 && r.json?.code === "INVALID_ID");
   r = await me(oid(), T.S1);
   check("an unknown job: 404", r.status === 404);
 

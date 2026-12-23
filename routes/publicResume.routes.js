@@ -12,7 +12,7 @@ const rateLimit = require("express-rate-limit");
 const { isEnabled } = require("../config/featureFlags");
 const pub = require("../services/publicResume");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const pageLimit = rateLimit({
   windowMs: 60 * 1000,
   limit: () => Math.max(1, Number(process.env.RATE_LIMIT_RESUME_PAGE_MAX) || 120),

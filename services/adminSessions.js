@@ -19,7 +19,7 @@ const SEEN_EVERY_MS = 60 * 1000; // lastSeenAt is written at most once a minute
 
 const enabled = () => require("../config/featureFlags").isEnabled(FLAG, null);
 const isAdmin = (u) => require("./adminAccess").isAdminAccount(u);
-const salt = () => process.env.JWT_SECRET || "tdc";
+const salt = () => require("../utils/secrets").jwtSecret(); // fix/api-hardening: no literal fallback
 const hash = (v) => crypto.createHash("sha256").update(`${v}:${salt()}`).digest("hex");
 // the portal sends deviceId in the login body (no extra header, so no cross-origin preflight change); a header works too
 const deviceOf = (req) => { const d = String(req.body?.deviceId || req.get?.("X-Device-Id") || "").trim(); return /^[A-Za-z0-9_-]{16,80}$/.test(d) ? hash(`device:${d}`) : null; };

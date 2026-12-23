@@ -1,6 +1,6 @@
 // routes/engagement.routes.js
 const express = require('express');
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const auth = require('../middleware/auth.middleware');
 const EngagementProfile = require('../models/EngagementProfile');
 const UserBadge = require('../models/UserBadge');
@@ -826,12 +826,12 @@ router.post('/tour/complete', auth, requireAuth, async (req, res) => {
 });
 
 // ============================================================
-// POST /api/engagement/tooltips/:id/seen
+// POST /api/engagement/tooltips/:key/seen (a tooltip key, not an id: fix/api-hardening)
 // ============================================================
-router.post('/tooltips/:id/seen', auth, requireAuth, async (req, res) => {
+router.post('/tooltips/:key/seen', auth, requireAuth, async (req, res) => {
   await EngagementProfile.updateOne(
     { user: req.userId },
-    { $addToSet: { tooltipsSeen: req.params.id } }
+    { $addToSet: { tooltipsSeen: String(req.params.key).slice(0, 80) } }
   );
   res.json({ ok: true });
 });

@@ -247,6 +247,7 @@ app.use("/webhooks", require("./routes/shopifyWebhooks"));
 // ---------------- ROUTES ----------------
 // IMPORTANT: Register webhook routes FIRST
 app.use("/api", featureAccess.waitReady); // until admin feature access has loaded once (at most 5 s after start)
+app.use("/api", require("./middleware/pageLimit")); // fix/api-hardening: ?limit / ?pageSize default 50, at most 100 (admin, /api/brands 200 and the portal's candidate lists keep their own caps)
 app.use("/api", require("./middleware/rejectGuestWrites")); // signed-out callers can't write (an allowlist of public routes: login, sign-up, webhooks ...)
 // feat/university-rules: features switched off for some universities (services/featureGates.js): before the routers
 { const gates = require("./services/featureGates"); for (const p of gates.PREFIXES) app.use(p, gates.mount(p)); }

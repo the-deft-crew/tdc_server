@@ -16,7 +16,7 @@ const path = require("path");
 const mongoose = require("mongoose");
 const Package = require("../models/Package");
 const fs = require("fs");
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const EngagementEvent = require("../models/EngagementEvent");
 // ==========================================
 // EMAIL + OTP
@@ -762,7 +762,7 @@ router.post("/activate-vip/:userId", authMiddleware, async (req, res) => {
       return res.status(403).json({ message: "Unauthorized" });
     }
 
-    console.log(`📊 User ${targetUser.email} has ${targetUser.referralCount} referrals, isVip: ${targetUser.isVip}`);
+    console.log(`📊 User ${require("../utils/logId")(targetUser._id)} has ${targetUser.referralCount} referrals, isVip: ${targetUser.isVip}`);
 
     if (targetUser.referralCount >= 10) {
       targetUser.isVip = true;
@@ -776,7 +776,7 @@ router.post("/activate-vip/:userId", authMiddleware, async (req, res) => {
       
       await targetUser.save();
 
-      console.log(`✅ VIP Activated successfully for ${targetUser.email}`);
+      console.log(`✅ VIP Activated successfully for ${require("../utils/logId")(targetUser._id)}`);
 
       await Notification.create({
         recipient: targetUser._id,
@@ -799,7 +799,7 @@ router.post("/activate-vip/:userId", authMiddleware, async (req, res) => {
         }
       });
     } else {
-      console.log(`❌ User ${targetUser.email} only has ${targetUser.referralCount} referrals, needs 10`);
+      console.log(`❌ User ${require("../utils/logId")(targetUser._id)} only has ${targetUser.referralCount} referrals, needs 10`);
       res.status(400).json({ 
         message: `Need ${10 - targetUser.referralCount} more referrals to activate VIP`,
         referralCount: targetUser.referralCount,
@@ -1701,7 +1701,7 @@ router.post("/admin-login-as-brand", authMiddleware, async (req, res) => {
     const brandResponse = require("../utils/safeRecord").safeRecord(brand.toObject());
     
     // Log the activity (optional)
-    console.log(`✅ Admin ${adminUser.email} logged in as brand ${brand.brandName || brand.name}`);
+    console.log(`✅ Admin ${require("../utils/logId")(adminUser._id)} logged in as brand ${require("../utils/logId")(brand._id)}`);
     
     // Create notification for the brand (optional)
     try {

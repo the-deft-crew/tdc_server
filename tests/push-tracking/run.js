@@ -137,7 +137,7 @@ const settle = () => new Promise((r) => setTimeout(r, 40));
   r = await tap(row._id, "A");
   check("a second tap keeps the first time", r.json.ok === false && fresh(row._id).openedAt.getTime() === new Date(firstOpen).getTime());
   r = await tap("not-an-id", "A");
-  check("a bad id: ok false, no 500", r.status === 200 && r.json.ok === false);
+  check("a bad id: → 400 INVALID_ID, no 500 (fix/api-hardening: one id check)", r.status === 400 && r.json?.code === "INVALID_ID");
   r = await tap(String(oid()), "A");
   check("an unknown id: ok false", r.json.ok === false);
 

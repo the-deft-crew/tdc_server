@@ -1,7 +1,7 @@
 const express = require("express");
 const mongoose = require("mongoose");
 const { creditSafe } = require("../services/loyalty");
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const PromoCode = require("../models/PromoCode");
 const User = require("../models/User");
 const Notification = require("../models/Notification");

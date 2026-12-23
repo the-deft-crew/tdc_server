@@ -1,6 +1,6 @@
 // routes/adminCrew.routes.js
 const express = require('express');
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const auth = require('../middleware/auth.middleware');
 
 // ─── Models ───

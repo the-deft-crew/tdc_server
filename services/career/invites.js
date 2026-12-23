@@ -35,7 +35,7 @@ const studentInPilot = (id) => isEnabled("careerMatching", { id: String(id), rol
 const employerInPilot = (id) => isEnabled("careerMatching", { id: String(id), role: "employee" }) && isEnabled("careerTimeline", { id: String(id), role: "employee" });
 
 // an opaque token per (job, student): the employer can invite without ever holding the student's id
-const tokenKey = () => crypto.createHash("sha256").update(`career-invite:${process.env.JWT_SECRET || ""}`).digest();
+const tokenKey = () => crypto.createHash("sha256").update(`career-invite:${require("../../utils/secrets").jwtSecret()}`).digest();
 const tokenOf = (jobId, studentId) => crypto.createHmac("sha256", tokenKey()).update(`${jobId}:${studentId}`).digest("hex").slice(0, 32); // 32 characters: never the shape of an account id
 
 // where a skill shows on the resume, by section only (never the text)

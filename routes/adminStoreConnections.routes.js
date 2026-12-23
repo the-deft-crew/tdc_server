@@ -11,7 +11,7 @@ const BrandStoreConnection = require("../models/BrandStoreConnection");
 const StoreOrderEvent = require("../models/StoreOrderEvent");
 const sc = require("../services/storeConnect");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const isId = (v) => /^[a-f0-9]{24}$/i.test(String(v || ""));
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
 

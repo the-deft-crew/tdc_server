@@ -13,7 +13,7 @@
 // brand is notified. /approved and /stats are declared before /:id (they used to be shadowed by it).
 const express = require("express");
 const mongoose = require("mongoose");
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const User = require("../models/User");
 const Branch = require("../models/Branch");
 const Offer = require("../models/Offer");

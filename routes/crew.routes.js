@@ -26,7 +26,7 @@ const { isEnabled } = require("../config/featureFlags");
 const crew = require("../services/crew/ambassador");
 const certificate = require("../services/crew/certificate");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const isId = (v) => /^[0-9a-f]{24}$/i.test(String(v || ""));
 const fail = (res, status, code, message) => res.status(status).json({ success: false, code, message, error: message });
 const ok = (res, data) => res.json({ success: true, data });

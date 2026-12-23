@@ -1,5 +1,6 @@
 const express = require('express');
-const router = express.Router();
+const escRe = require("../utils/escapeRegex"); // fix/api-hardening: user text in a regex is plain text
+const router = require("../middleware/objectIdParams")(express.Router());
 const Listing = require('../models/Listing');
 const auth = require('../middleware/auth.middleware');
 const SkillOffer = require('../models/SkillOffer');
@@ -125,7 +126,7 @@ router.get('/', async (req, res) => {
     // `search` matches title + both skill fields; `skillName` kept for backward compatibility
     const term = search || skillName;
     if (term) {
-      const regex = { $regex: term, $options: 'i' };
+      const regex = { $regex: escRe(term), $options: 'i' };
       query.$or = [
         { title: regex },
         { 'skillOffered.skillName': regex },
@@ -262,8 +263,8 @@ router.get('/:id/suggested-matches', async (req, res) => {
       _id: { $ne: listing._id },
       status: 'open',
       type: 'barter',
-      'skillOffered.skillName': { $regex: new RegExp(myWantedSkill, 'i') },
-      'skillWanted.skillName': { $regex: new RegExp(myOfferedSkill, 'i') }
+      'skillOffered.skillName': { $regex: new RegExp(escRe(myWantedSkill), 'i') },
+      'skillWanted.skillName': { $regex: new RegExp(escRe(myOfferedSkill), 'i') }
     })
     .populate('ownerId', OWNER_PUBLIC)
     .limit(10)

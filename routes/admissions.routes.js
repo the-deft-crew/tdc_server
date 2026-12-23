@@ -25,7 +25,7 @@ const { isOpen } = require("../services/admissions/status");
 const { keyOf } = require("../services/universities");
 const reminders = require("../services/admissions/reminders");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const isId = (v) => mongoose.Types.ObjectId.isValid(String(v || "")) && /^[0-9a-f]{24}$/i.test(String(v));
 const notFound = (res) => res.status(404).json({ success: false, error: { code: "NOT_FOUND", message: "Not found" } });
 const fail = (res, status, code, message) => res.status(status).json({ success: false, error: { code, message } });

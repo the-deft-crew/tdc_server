@@ -12,7 +12,7 @@ const auth = require("../middleware/auth.middleware");
 const { perUser } = require("../utils/userRateLimit");
 const { isEnabled } = require("../config/featureFlags");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const isId = (v) => /^[0-9a-f]{24}$/i.test(String(v || ""));
 const fail = (res, status, code, message) => res.status(status).json({ success: false, code, message, error: message });
 const ok = (res, data, status = 200) => res.status(status).json({ success: true, data });
