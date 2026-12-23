@@ -19,7 +19,7 @@ const User = require("../models/User");
 const Job = require("../models/Job");
 const ratings = require("../services/career/ratingService");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const { RatingError } = ratings;
 const isId = (v) => mongoose.Types.ObjectId.isValid(String(v || ""));
 const ok = (req, res, data, status = 200) => res.status(status).json({ success: true, data, requestId: req.id || null });

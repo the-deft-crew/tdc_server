@@ -1,5 +1,5 @@
 const express = require('express');
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const Booking = require('../models/Booking');
 const Package = require('../models/Package');
 const auth = require('../middleware/auth.middleware');

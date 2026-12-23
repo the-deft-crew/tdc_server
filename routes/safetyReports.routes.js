@@ -11,8 +11,8 @@ const Post = require("../models/Post");
 const Confession = require("../models/Confession");
 const { Conversation, Message } = require("../models/Chat");
 
-const intake = express.Router();
-const moderation = express.Router();
+const intake = require("../middleware/objectIdParams")(express.Router());
+const moderation = require("../middleware/objectIdParams")(express.Router());
 const staleDecision = new Error("Safety report version changed");
 const isId = (value) => typeof value === "string" && /^[a-f0-9]{24}$/i.test(value);
 const fail = (res, status, message) => res.status(status).json({ success: false, message });

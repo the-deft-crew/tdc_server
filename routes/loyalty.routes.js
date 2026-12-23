@@ -40,7 +40,7 @@ const { isEnabled } = require("../config/featureFlags");
 const loyalty = require("../services/loyalty");
 const adminLog = require("../services/adminActionLog");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const isId = (v) => mongoose.Types.ObjectId.isValid(String(v || ""));
 
 const ok = (req, res, data, status = 200) => res.status(status).json({ success: true, data, requestId: req.id || null });

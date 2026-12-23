@@ -42,7 +42,7 @@ const JobApplication = require("../models/JobApplication");
 const JobReport = require("../models/JobReport");
 const JobApplicationResumeCopy = require("../models/JobApplicationResumeCopy");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const PARTNER_PORTAL = "https://gettdc.pk/login";
 // the app's store pages (as the app itself and services/confessionShare.js link them) and the smart link
 const STORE = { android: "https://play.google.com/store/apps/details?id=com.aqkhan110.tdc", ios: "https://apps.apple.com/app/id6765877675", app: "https://go.gettdc.pk" };
@@ -133,7 +133,7 @@ router.get("/companies/:slug", readLimit, wrap(async (req, res) => {
 router.get("/facets", readLimit, wrap(async (req, res) => res.json(await publicJobs.facets())));
 
 // report this job: one per person per job (a signed-in student, else the visitor's address, salted and hashed)
-const reporterSalt = () => crypto.createHmac("sha256", String(process.env.JWT_SECRET || "")).update("jobs-web-report").digest("hex");
+const reporterSalt = () => crypto.createHmac("sha256", require("../utils/secrets").jwtSecret()).update("jobs-web-report").digest("hex");
 const HOLD_AT = 3;
 router.post("/jobs/:id/report", fromSite(), reportLimit, wrap(async (req, res) => {
   const reason = String(req.body?.reason || "");
@@ -318,7 +318,7 @@ router.get("/my-applications", fromSite({ write: false }), student, wrap(async (
 }));
 
 // ---------- the resume copies employers open (not behind jobsSiteV1: an application keeps its resume) ----------
-const copyRouter = express.Router();
+const copyRouter = require("../middleware/objectIdParams")(express.Router());
 const copyLimit = rateLimit({ windowMs: 60e3, limit: 60, standardHeaders: "draft-7", legacyHeaders: false, validate: false, keyGenerator: (req) => `resume-copy:${visitorAddress(req)}` });
 copyRouter.get("/:token", copyLimit, async (req, res) => {
   try {

@@ -44,7 +44,7 @@ const matching = require("../services/career/matchingService");
 const { isEnabled } = require("../config/featureFlags");
 const { recordSafe } = require("../services/domainEvents");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const isId = (v) => mongoose.Types.ObjectId.isValid(String(v || ""));
 const same = (a, b) => a != null && b != null && String(a) === String(b);
 const ok = (req, res, data) => res.json({ success: true, data, requestId: req.id || null });

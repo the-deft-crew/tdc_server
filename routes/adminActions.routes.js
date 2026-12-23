@@ -11,7 +11,7 @@ const User = require("../models/User");
 const AdminActionLog = require("../models/AdminActionLog");
 const log = require("../services/adminActionLog");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const isId = (v) => mongoose.Types.ObjectId.isValid(String(v || ""));
 const ok = (req, res, data) => res.status(200).json({ success: true, data, requestId: req.id || null });
 const fail = (req, res, status, code, message) => res.status(status).json({ success: false, error: { code, message }, requestId: req.id || null });

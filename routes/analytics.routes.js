@@ -18,7 +18,7 @@ const auth = require("../middleware/auth.middleware");
 const User = require("../models/User");
 const analytics = require("../services/analytics/businessAnalytics");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const limit = require("../utils/userRateLimit").perUser("analytics");
 const ok = (req, res, data) => res.json({ success: true, data, requestId: req.id || null });
 const fail = (req, res, status, code, message) => res.status(status).json({ success: false, error: { code, message }, requestId: req.id || null });

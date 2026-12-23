@@ -31,7 +31,7 @@ const sc = require("../services/storeConnect");
 const storeCodes = require("../services/storeCodes");
 const { record } = require("../services/storeOrders");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const STATE_TTL_MS = 15 * 60 * 1000;
 const sha256 = (s) => crypto.createHash("sha256").update(String(s)).digest("hex");
 const clientIp = (req) => String(req.headers["x-forwarded-for"] || "").split(",").pop().trim() || req.ip || "unknown";

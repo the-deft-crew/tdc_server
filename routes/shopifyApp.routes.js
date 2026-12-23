@@ -3,7 +3,7 @@
 const express = require("express");
 const { timingSafeEqual } = require("node:crypto");
 const { registerShopifyLink, digest, shopPattern } = require("./shopifyLink");
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const User = require("../models/User");
 const PromoCode = require("../models/PromoCode");
 const Offer = require("../models/Offer");

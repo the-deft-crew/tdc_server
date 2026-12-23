@@ -16,7 +16,7 @@ const { hashToken } = require("../services/safetyAlerts");
 const strikes = require("../services/confessionStrikes");
 const actionLog = require("../services/adminActionLog");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 // AdminActionLog needs an admin id: clicks on an e-mail link are logged under this fixed id
 const EMAIL_LINK_ADMIN = new mongoose.Types.ObjectId("000000000000000000000e11");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

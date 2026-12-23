@@ -1,6 +1,6 @@
 // routes/bookings.js
 const express = require('express');
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const Booking = require('../models/Booking');
 const authMiddleware = require('../middleware/auth.middleware');
 const Package = require('../models/Package');
@@ -79,8 +79,6 @@ router.post('/', authMiddleware, async (req, res) => {
 // Get user's bookings
 router.get('/my-bookings', authMiddleware, async (req, res) => {
   try {
-    console.log('Fetching bookings for user:', req.userId);
-    console.log('User ID:', req.user._id);
     
     // Find bookings by either userId or customerEmail
     let bookings = await Booking.find({ 

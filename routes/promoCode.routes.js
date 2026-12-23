@@ -1,7 +1,7 @@
 // routes/promoCode.routes.js
 const express = require("express");
 const mongoose = require("mongoose");
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const PromoCode = require("../models/PromoCode");
 const Offer = require("../models/Offer");
 const User = require("../models/User");

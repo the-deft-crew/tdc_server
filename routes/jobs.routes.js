@@ -1,7 +1,8 @@
 const { CITIES, cityChoices, citySlugOf, cityFilter, searchFilter, escapeRe } = require("../services/jobs/jobCities");
+const escRe = require("../utils/escapeRegex"); // fix/api-hardening: user text in a regex is plain text
 const jobGeo = require("../services/jobs/jobGeo"); // feat/jobs-near-me
 const express = require("express");
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 
 // feat/account-suspension: a suspended employer's jobs are left out of what students see (lists, the feed,
 // recommendations, similar jobs; one job → 404). Replies are filtered by job id, whatever their shape; the paged public
@@ -324,10 +325,10 @@ router.get("/all", authMiddleware, isAdminOrEmployee, async (req, res) => {
         if (experienceLevel) query.experienceLevel = experienceLevel;
         if (search) {
             query.$or = [
-                { title: { $regex: search, $options: 'i' } },
-                { department: { $regex: search, $options: 'i' } },
-                { description: { $regex: search, $options: 'i' } },
-                { companyName: { $regex: search, $options: 'i' } }
+                { title: { $regex: escRe(search), $options: 'i' } },
+                { department: { $regex: escRe(search), $options: 'i' } },
+                { description: { $regex: escRe(search), $options: 'i' } },
+                { companyName: { $regex: escRe(search), $options: 'i' } }
             ];
         }
 
@@ -1749,7 +1750,7 @@ router.get('/feed', authMiddleware, async (req, res) => {
     if (category)        filtered = filtered.filter(j => j.category === category);
     if (department)      filtered = filtered.filter(j => j.department === department);
     if (search) {
-      const searchRegex = new RegExp(search, 'i');
+      const searchRegex = new RegExp(escRe(search), 'i');
       filtered = filtered.filter(j => 
         searchRegex.test(j.title) || 
         searchRegex.test(j.companyName) || 

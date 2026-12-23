@@ -13,7 +13,7 @@ const box = require("../utils/secretBox");
 const woo = require("../services/wooStore");
 const { record, normalizeWoo } = require("../services/storeOrders");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const NOT_ACCEPTED = { success: false, message: "Not accepted" };
 
 const hookLimit = rateLimit({

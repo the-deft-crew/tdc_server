@@ -11,7 +11,7 @@ const auth = require("../middleware/auth.middleware");
 const flags = require("../config/featureFlags");
 const promote = require("../services/push/brandPromote");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const notFound = (res) => res.status(404).json({ message: "Not found" });
 const fail = (res, err) => {
   const s = err?.status;

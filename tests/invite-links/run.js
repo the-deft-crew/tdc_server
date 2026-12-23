@@ -142,7 +142,7 @@ const holds = () => rows("ReferralHold");
   r = await call("GET", "/api/admin/crew/referral-holds?status=released", { tok: T.admin });
   check("GET ?status=released lists the released one", r.status === 200 && r.json.length === 1);
   r = await call("POST", "/api/admin/crew/referral-holds/nope/release", { tok: T.admin });
-  check("a bad id: 404", r.status === 404);
+  check("a bad id→ 400 INVALID_ID (fix/api-hardening: one id check)", r.status === 400 && r.json?.code === "INVALID_ID");
   r = await call("GET", "/api/admin/crew/referral-holds", { tok: token(R, "student") });
   check("a student: refused", r.status === 403 || r.status === 401);
   const src = require("fs").readFileSync(require("path").join(h.SERVER, "routes", "adminCrew.routes.js"), "utf8");

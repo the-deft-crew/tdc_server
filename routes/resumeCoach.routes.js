@@ -23,7 +23,7 @@ const { isEnabled } = require("../config/featureFlags");
 const coach = require("../services/resumeCoach");
 const chat = require("../services/resumeChat");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const isId = (v) => /^[0-9a-f]{24}$/i.test(String(v || ""));
 const fail = (res, status, code, message) => res.status(status).json({ success: false, code, message, error: message });
 const on = (name, req) => isEnabled(name, { id: String(req.userId), role: req.userRole || "student" });

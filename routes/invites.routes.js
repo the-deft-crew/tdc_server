@@ -16,13 +16,13 @@ const User = require("../models/User");
 const ReferralClick = require("../models/ReferralClick");
 const { visitorAddress } = require("../services/clientAddress");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const CHANNELS = new Set(["wa", "ig", "tt", "copy", "image", "direct"]);
 const CODE = /^[A-Z0-9]{4,12}$/;
 const INVITE_ORIGIN = "https://go.gettdc.pk";
 const firstName = (name) => String(name || "").trim().split(/\s+/)[0] || "";
 // a salted, shortened hash: counts repeat opens from one address without keeping the address
-const ipHash = (ip) => crypto.createHash("sha256").update(`${process.env.INVITE_IP_SALT || process.env.JWT_SECRET || "tdc-invites"}:${ip}`).digest("hex").slice(0, 32);
+const ipHash = (ip) => crypto.createHash("sha256").update(`${require("../utils/secrets").firstOf("INVITE_IP_SALT", "JWT_SECRET")}:${ip}`).digest("hex").slice(0, 32);
 
 const limit = rateLimit({
   windowMs: 10 * 60 * 1000,

@@ -25,7 +25,7 @@ async function status(workspaceId) {
   return { published: a.published, version: a.version, accepted: !!row, acceptedAt: row?.acceptedAt || null, acceptedBy: row ? String(row.userId) : null };
 }
 
-const ipHash = (ip) => (ip ? crypto.createHmac("sha256", process.env.AGREEMENT_IP_SECRET || process.env.JWT_SECRET || "tdc").update(String(ip)).digest("hex") : "");
+const ipHash = (ip) => (ip ? crypto.createHmac("sha256", require("../../utils/secrets").firstOf("AGREEMENT_IP_SECRET", "JWT_SECRET")).update(String(ip)).digest("hex") : "");
 
 class AgreementError extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } }
 

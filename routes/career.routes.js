@@ -48,7 +48,7 @@ const analytics = require("../services/career/careerAnalyticsService");
 const views = require("../services/career/careerViews");
 const { recordSafe } = require("../services/domainEvents");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const { CareerError, isId } = timeline;
 
 const ok = (req, res, data, status = 200) => res.status(status).json({ success: true, data, requestId: req.id || null });

@@ -20,7 +20,7 @@ const suspension = require("../services/suspension");
 const accountStatus = require("../services/accountStatus");
 const flags = require("../config/featureFlags");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const PERMISSION = "students.suspend";
 const fail = (res, status, code, message) => res.status(status).json({ code, message, error: message });
 const requireSuspendAdmin = async (req, res, next) => {

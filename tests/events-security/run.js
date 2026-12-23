@@ -84,7 +84,7 @@ const ids = (r) => (Array.isArray(r.json) ? r.json : r.json?.events || []).map((
   r = await call("GET", `/api/events/${PEND}`, { tok: STALE });
   check("a stale token on a pending event: 404 (a guest)", r.status === 404, r.status);
   r = await call("GET", "/api/events/not-an-id");
-  check("a malformed id: 404, not 500", r.status === 404, r.status);
+  check("a malformed id→ 400 INVALID_ID, not 500 (fix/api-hardening: one id check)", r.status === 400 && r.json?.code === "INVALID_ID", r.status);
   r = await call("GET", `/api/events/${PUB}`);
   check("the public detail never carries payment accounts", r.status === 200 && !/accountNumber|0123456789/.test(r.text));
 

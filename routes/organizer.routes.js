@@ -104,7 +104,7 @@ const teamSvc = require("../services/events/organizerTeam");
 const checkin = require("../services/events/checkin");
 const emails = require("../services/events/organizerEmails");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const FLAG = "eventCreatorV1";
 const PARTNER_ROLES = ["brand", "employee", "organizer"];
 const isId = (v) => /^[a-f0-9]{24}$/i.test(String(v || ""));

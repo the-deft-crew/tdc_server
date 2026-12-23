@@ -1,6 +1,6 @@
 // routes/inquiry.routes.js
 const express = require('express');
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const Inquiry = require('../models/Inquiry');
 const Listing = require('../models/Listing');
 const User = require('../models/User');

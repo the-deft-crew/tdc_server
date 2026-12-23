@@ -1,6 +1,6 @@
 const express = require("express");
 const mongoose = require("mongoose");
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const multer = require("multer");
 const path = require("path");
 const { uploadOffer } = require("../config/cloudinary"); // Changed from storage to uploadOffer

@@ -9,7 +9,7 @@
 const express = require("express");
 const unsub = require("../services/email/unsubscribe");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // the page (feat/email-campaigns-redesign: markup and CSS only): the tdc wordmark, a centred card on cream, black
 // buttons, yellow accents; an icon per state (ask / ok / bad); readable on a phone. Colours: the portal's tokens.

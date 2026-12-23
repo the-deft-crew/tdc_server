@@ -18,7 +18,7 @@ const settings = require("../services/safetySettings");
 const handles = require("../services/confessionHandles");
 const { MOODS } = require("../config/confessionMoods");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const isId = (v) => mongoose.Types.ObjectId.isValid(String(v || ""));
 const guest = (req) => !!req.isGuest || req.userId === "guest-user";
 const meOf = (req) => String(req.user?._id || req.userId || "");

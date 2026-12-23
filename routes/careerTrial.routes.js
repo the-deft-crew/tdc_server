@@ -28,7 +28,7 @@ const CareerAdminAudit = require("../models/CareerAdminAudit");
 const trial = require("../services/career/trialService");
 const { CareerError } = require("../services/career/careerTimelineService");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const isId = (v) => mongoose.Types.ObjectId.isValid(String(v || ""));
 const ok = (req, res, data, status = 200) => res.status(status).json({ success: true, data, requestId: req.id || null });
 const fail = (req, res, status, code, message, extra = {}) => res.status(status).json({ success: false, error: { code, message, ...extra }, requestId: req.id || null });

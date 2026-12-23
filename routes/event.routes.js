@@ -1,5 +1,6 @@
 const express = require('express');
-const router = express.Router();
+const escRe = require("../utils/escapeRegex"); // fix/api-hardening: user text in a regex is plain text
+const router = require("../middleware/objectIdParams")(express.Router());
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -196,18 +197,18 @@ router.get('/feed', softAuth, async (req, res) => {
     }
      // 👇 City filter
     if (city && city !== 'All') {
-      query.city = new RegExp(`^${city}$`, 'i');   // case-insensitive exact match
+      query.city = new RegExp(`^${escRe(city)}$`, 'i');   // case-insensitive exact match
     }
 
     if (category && category !== 'All') {
       query.$or = [
-        { type: new RegExp(`^${category}$`, 'i') },
-        { categories: new RegExp(`^${category}$`, 'i') },
+        { type: new RegExp(`^${escRe(category)}$`, 'i') },
+        { categories: new RegExp(`^${escRe(category)}$`, 'i') },
       ];
     }
 
     if (search && search.trim() !== '') {
-      const searchRegex = new RegExp(search.trim(), 'i');
+      const searchRegex = new RegExp(escRe(search.trim()), 'i');
       query.$and = [
         {
           $or: [
@@ -295,7 +296,7 @@ router.get('/search', softAuth, async (req, res) => {
     const { q } = req.query;
     if (!q || q.trim() === '') return res.json([]);
 
-    const regex = new RegExp(q.trim(), 'i');
+    const regex = new RegExp(escRe(q.trim()), 'i');
     const events = await Event.find({
       isExpired: false,
       ...PUBLISHED,
@@ -329,8 +330,8 @@ router.get('/category/:category', async (req, res) => {
       ...audience.PUBLIC,
       ...(await require('../services/suspension').eventNin()),
       $or: [
-        { type: new RegExp(`^${category}$`, 'i') },
-        { categories: new RegExp(`^${category}$`, 'i') },
+        { type: new RegExp(`^${escRe(category)}$`, 'i') },
+        { categories: new RegExp(`^${escRe(category)}$`, 'i') },
       ],
     }).sort({ createdAt: -1 });
     res.json(events);

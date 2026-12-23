@@ -340,7 +340,7 @@ const same = (a, b) => String(a) === String(b);
   r = await call("GET", `/api/brand-approval/${oid()}`, { tok: T.admin });
   check("an unknown brand → 404", r.status === 404);
   r = await call("GET", "/api/brand-approval/not-an-id", { tok: T.admin });
-  check("a malformed id → 404 (not 500)", r.status === 404);
+  check("a malformed id → 400 INVALID_ID (not 500) (fix/api-hardening: one id check)", r.status === 400 && r.json?.code === "INVALID_ID");
 
   console.log("-- brand approvals: bulk");
   r = await call("PUT", "/api/brand-approval/bulk-status", { tok: T.admin, body: { brandIds: [String(bulk[0]), String(bulk[1])], status: "rejected" } });

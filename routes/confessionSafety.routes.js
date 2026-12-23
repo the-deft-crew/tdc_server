@@ -26,7 +26,7 @@ const { perUser } = require("../utils/userRateLimit");
 const observe = require("../services/safetyObserve");
 const images = require("../services/confessionImages");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const REASONS = Report.schema.path("reason").enumValues;
 const isId = (v) => mongoose.Types.ObjectId.isValid(String(v || ""));
 const guest = (req) => !!req.isGuest || req.userId === "guest-user";

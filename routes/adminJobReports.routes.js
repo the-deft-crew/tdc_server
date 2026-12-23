@@ -13,7 +13,7 @@ const User = require("../models/User");
 const Job = require("../models/Job");
 const JobReport = require("../models/JobReport");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const isId = (v) => mongoose.Types.ObjectId.isValid(String(v || ""));
 const REASON_MIN = 10;
 const KEEP_DAYS = 365;

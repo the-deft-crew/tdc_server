@@ -273,7 +273,7 @@ const runUntilIdle = async (o = {}) => { const out = []; for (let i = 0; i < 30;
   r = await call("GET", `${B}/campaigns/${oid()}/recipients`, { tok: T.A });
   check("an unknown campaign → 404", r.status === 404, String(r.status));
   r = await call("GET", `${B}/campaigns/not-an-id/recipients`, { tok: T.A });
-  check("a bad id → 404", r.status === 404, String(r.status));
+  check("a bad id → 400 INVALID_ID (fix/api-hardening: one id check)", r.status === 400 && r.json?.code === "INVALID_ID", String(r.status));
   const before = store("EmailCampaignSend").length;
   check("reading changes nothing", store("EmailCampaignSend").length === before && store("EmailCampaignSend").filter((s) => String(s.campaign) === String(BIG)).length === 120);
   await tick();

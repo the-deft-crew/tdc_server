@@ -41,7 +41,7 @@ const worker = require("../services/resumeStudio/worker");
 const drafts = require("../services/resumeStudio/drafts");
 const { render, pdfStatus } = require("../services/resumeStudio/renderer");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const { isId } = worker;
 const RETAIN_MS = 2 * 365 * 24 * 3600 * 1000;
 

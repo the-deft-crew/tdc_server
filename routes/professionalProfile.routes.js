@@ -1,5 +1,5 @@
 const express = require('express');
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const ProfessionalProfile = require('../models/ProfessionalProfile');
 const auth = require('../middleware/auth.middleware');
 const User = require('../models/User');

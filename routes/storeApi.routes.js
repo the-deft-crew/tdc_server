@@ -15,7 +15,7 @@ const BrandStoreConnection = require("../models/BrandStoreConnection");
 const sc = require("../services/storeConnect");
 const { record, normalizeCustom, heldByOther } = require("../services/storeOrders");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const clientIp = (req) => String(req.headers["x-forwarded-for"] || "").split(",").pop().trim() || req.ip || "unknown";
 
 const keyLimit = rateLimit({

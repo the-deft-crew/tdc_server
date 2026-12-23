@@ -31,7 +31,7 @@ const template = require("../services/email/template");
 const { karachi, fromKarachi } = require("../services/push/campaigns");
 const { recordSafe } = require("../services/domainEvents");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const isId = (v) => mongoose.isObjectIdOrHexString(v) && /^[a-f0-9]{24}$/i.test(String(v));
 const bad = (m) => Object.assign(new TypeError(m), { status: 400 });
 const notFound = (res) => res.status(404).json({ error: "Not found", message: "Not found" });

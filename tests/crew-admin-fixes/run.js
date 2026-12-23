@@ -74,7 +74,7 @@ const T = { admin: token(ADMIN, "admin"), S: token(S, "student") };
   const cred = rows("Credential")[0];
   check("a real student: 201, issued", r.status === 201 && cred?.status === "issued" && same(cred.user, S));
   r = await call("DELETE", "/api/admin/crew/credentials/nope", { tok: T.admin });
-  check("revoke a wrong id: 404 (was 500)", r.status === 404);
+  check("revoke a wrong id→ 400 INVALID_ID (was 500) (fix/api-hardening: one id check)", r.status === 400 && r.json?.code === "INVALID_ID");
   r = await call("DELETE", `/api/admin/crew/credentials/${oid()}`, { tok: T.admin });
   check("revoke an unknown id: 404 (was 204)", r.status === 404);
   r = await call("DELETE", `/api/admin/crew/credentials/${cred._id}`, { tok: T.admin });

@@ -7,7 +7,7 @@ const express = require("express");
 const auth = require("../middleware/auth.middleware");
 const rules = require("../services/universityRules");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const ROLES = ["brand", "employee", "organizer", "admin"];
 
 router.get("/excluded", auth, async (req, res) => {

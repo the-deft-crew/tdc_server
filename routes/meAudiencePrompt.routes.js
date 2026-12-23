@@ -17,7 +17,7 @@ const University = require("../models/University");
 const flags = require("../config/featureFlags");
 const unis = require("../services/universities");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const ASK_AGAIN_MS = 30 * 24 * 60 * 60 * 1000;
 const CITY = /^[\p{L}][\p{L} .'-]{1,59}$/u;
 const guest = (req) => !!req.isGuest || req.userId === "guest-user";

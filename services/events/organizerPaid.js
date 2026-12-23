@@ -158,7 +158,7 @@ async function moveRetention(eventId, ev) {
 }
 
 // a signed link: proof id, viewer, expiry; HMAC with the server's secret. Opened by GET /api/organizer/proofs/:token
-const secret = () => process.env.PROOF_LINK_SECRET || process.env.JWT_SECRET || "dev-proof-secret";
+const secret = () => require("../../utils/secrets").firstOf("PROOF_LINK_SECRET", "JWT_SECRET"); // fix/api-hardening: no literal fallback
 const b64 = (s) => Buffer.from(s).toString("base64url");
 function proofLink(proofId, viewerId, now = Date.now()) {
   const exp = now + LINK_TTL_MS;

@@ -14,7 +14,7 @@ const express = require('express');
 const auth = require('../middleware/auth.middleware');
 const { clientFlags, publicFlags } = require('../config/featureFlags');
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 
 router.get('/flags', (req, res) => {
   // short cache: a switch-off reaches phones within minutes

@@ -1,6 +1,6 @@
 // routes/notification.routes.js
 const express = require('express');
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const mongoose = require('mongoose');
 const Notification = require('../models/Notification');
 const User = require('../models/User');
@@ -90,7 +90,7 @@ router.put('/save-token', auth, async (req, res) => {
       }
     );
 
-    console.log('[Notification] Push token saved for user:', userId);
+    console.log('[Notification] Push token saved for user:', require("../utils/logId")(userId));
     res.json({ success: true });
   } catch (err) {
     console.error('[Notification] Error saving token:', err);

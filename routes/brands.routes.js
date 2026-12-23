@@ -18,7 +18,7 @@ const {
   normalizeCity,
 } = require("../utils/brandCities");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 
 // Brand lists change often (claims, new offers), never let a phone/proxy cache them
 router.use((req, res, next) => {

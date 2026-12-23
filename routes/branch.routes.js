@@ -1,6 +1,6 @@
 // routes/branch.routes.js
 const express = require("express");
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const Branch = require("../models/Branch");
 const User = require("../models/User");
 const auth = require("../middleware/auth.middleware");

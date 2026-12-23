@@ -21,7 +21,7 @@ const NO_REDEEM_METHOD = "Choose how students redeem this offer: in-store (QR at
 const auth = require("../middleware/auth.middleware");
 const Notification = require("../models/Notification");
 const Slider = require("../models/Slider");
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const { live } = require("../utils/liveRedemptions"); // reversed store orders aren't redemptions (fix/store-reversals)
 const { uploadOffer } = require("../config/cloudinary");
 

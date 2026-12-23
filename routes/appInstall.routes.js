@@ -10,7 +10,7 @@ const AppInstall = require("../models/AppInstall");
 const { clientIp } = require("../services/loginGuard");
 const { dayKey } = require("../utils/karachiTime");
 
-const router = express.Router();
+const router = require("../middleware/objectIdParams")(express.Router());
 const firstOpenLimit = rateLimit({
   windowMs: 60 * 60 * 1000,
   limit: () => Math.max(1, Number(process.env.RATE_LIMIT_FIRST_OPEN_MAX) || 120),
