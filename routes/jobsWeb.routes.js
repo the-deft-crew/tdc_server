@@ -9,6 +9,8 @@
 //   GET  /companies/:slug      a company's name, logo, website and open jobs
 //   GET  /facets               counts for the filters (cities, categories, internships, remote)
 //   GET  /config               the upload limit and the app store links
+//   GET  /sitemap              live job ids (+ last change) and company slugs, for the site's sitemap.xml
+//   GET  /health               (also when jobsSiteV1 is off) { ok, siteOn, viaProxy }: yes / no only, no values
 //   POST /jobs/:id/report      { reason, note } "report this job": 5 an hour per visitor, one per person per job;
 //                              3 from different people hide the job until an admin decides (adminJobReports)
 // Students (the tdc_jobs cookie: services/jobsWeb/session.js):
@@ -48,6 +50,13 @@ const PARTNER_PORTAL = "https://gettdc.pk/login";
 const STORE = { android: "https://play.google.com/store/apps/details?id=com.aqkhan110.tdc", ios: "https://apps.apple.com/app/id6765877675", app: "https://go.gettdc.pk" };
 const maxUploadMb = () => Math.min(10, Math.max(1, Number(process.env.JOBS_WEB_MAX_UPLOAD_MB) || 10));
 const fail = (res, status, code, message, extra = {}) => res.status(status).json({ code, message, ...extra });
+
+// ---------- health (fix/jobs-site-launch): before the flag gate, so the site's /health page can say what is missing.
+// Yes / no only, never a value: is jobsSiteV1 on, did this request come through the forwarder with JOBS_PROXY_SECRET.
+router.get("/health", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ ok: true, siteOn: isEnabled("jobsSiteV1"), viaProxy: fromJobsSite(req), time: new Date().toISOString() });
+});
 
 // ---------- gates ----------
 router.use((req, res, next) => (isEnabled("jobsSiteV1") ? next() : fail(res, 404, "JOBS_SITE_OFF", "not found")));
@@ -130,6 +139,7 @@ router.get("/companies/:slug", readLimit, wrap(async (req, res) => {
   if (!c) return fail(res, 404, "COMPANY_NOT_FOUND", "no open jobs from this company");
   res.json(c);
 }));
+router.get("/sitemap", readLimit, wrap(async (req, res) => { res.set("Cache-Control", "public, max-age=900"); res.json(await publicJobs.sitemap()); }));
 router.get("/facets", readLimit, wrap(async (req, res) => res.json(await publicJobs.facets())));
 
 // report this job: one per person per job (a signed-in student, else the visitor's address, salted and hashed)

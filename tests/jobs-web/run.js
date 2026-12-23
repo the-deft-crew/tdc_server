@@ -1,6 +1,6 @@
 // The jobs site's server side (feat/jobs-public-api, routes/jobsWeb.routes.js), through the REAL server.js (its whole
 // middleware stack: cors, the guest-writes guard, the routers in order) on in-memory data.
-//   1. jobsSiteV1 off: every /api/jobs-web route 404
+//   1. jobsSiteV1 off: every /api/jobs-web route 404 (but /health, fix/jobs-site-launch); the sitemap list in 2
 //   2. public lists: the app's jobs (live, Pakistan, not held), listed fields only, filters, nothing counted; one job
 //      (open / closed / gone), a company page, the filter counts
 //   3. log in: only through the jobs site (secret, Origin, x-tdc-jobs); students only (others: "Please use the
@@ -126,7 +126,16 @@ const PDF = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(2000, 32), Bu
     const r = await call(m, u, { body: m === "POST" ? { email: "x", password: "y" } : undefined });
     check(`${m} ${u.replace(String(J.open), ":id")} → 404 while off`, r.status === 404 && r.json?.code === "JOBS_SITE_OFF", `${r.status} ${r.text.slice(0, 100)}`);
   }
+  // fix/jobs-site-launch: /health answers while off (the site's /health page), yes / no only
+  let hr = await call("GET", "/api/jobs-web/health", { site: false, origin: null, jobsHeader: false });
+  check("health while off: 200 { ok, siteOn: false, viaProxy: false }, no-store", hr.status === 200 && hr.json?.ok === true && hr.json.siteOn === false && hr.json.viaProxy === false && /no-store/.test(String(hr.headers["cache-control"])), `${hr.status} ${hr.text.slice(0, 120)}`);
+  hr = await call("GET", "/api/jobs-web/health");
+  check("health through the forwarder: viaProxy true; no secret or value in the answer", hr.json?.viaProxy === true && !hr.text.includes(SECRET) && Object.keys(hr.json).sort().join() === "ok,siteOn,time,viaProxy", hr.text);
+  check("health with a wrong secret: viaProxy false", (await new Promise((res) => { const q = http.request({ host: "127.0.0.1", port: server.address().port, path: "/api/jobs-web/health", headers: { "x-tdc-jobs-proxy": "wrong", "x-tdc-visitor-ip": ip(9) } }, (rs) => { let t = ""; rs.on("data", (c) => (t += c)); rs.on("end", () => res(JSON.parse(t))); }); q.end(); })).viaProxy === false);
+  check("sitemap while off → 404", (await call("GET", "/api/jobs-web/sitemap")).status === 404);
   process.env.FLAG_JOBS_SITE_V1 = "on";
+  hr = await call("GET", "/api/jobs-web/health");
+  check("health when on: siteOn true", hr.json?.siteOn === true);
 
   console.log("── 2. public lists");
   let r = await call("GET", "/api/jobs-web/jobs?limit=50", { site: false, origin: null, jobsHeader: false });
@@ -164,6 +173,11 @@ const PDF = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(2000, 32), Bu
   check("unknown company → 404", (await call("GET", "/api/jobs-web/companies/nobody-here")).status === 404);
   r = await call("GET", "/api/jobs-web/facets");
   check("facets: total 5, 2 internships, 1 remote, karachi 3 / lahore 2", r.status === 200 && r.json.total === 5 && r.json.internships === 2 && r.json.remote === 1 && r.json.cities.find((c) => c.value === "karachi")?.count === 3 && r.json.cities.find((c) => c.value === "lahore")?.count === 2, r.text.slice(0, 300));
+  r = await call("GET", "/api/jobs-web/sitemap", { site: false, origin: null, jobsHeader: false });
+  const smIds = (r.json?.jobs || []).map((j) => j.id).sort();
+  const liveIds = [J.open, J.intern, J.unpaid, J.ext, J.lahore].map(String).sort();
+  check("sitemap: the live jobs only (ids + an ISO date), the company slugs, cached 15 min", r.status === 200 && JSON.stringify(smIds) === JSON.stringify(liveIds) && r.json.jobs.every((j) => !isNaN(Date.parse(j.updatedAt))) && r.json.companies.includes("hire-co") && r.json.companies.includes("other-co") && r.json.capped === false && /max-age=900/.test(String(r.headers["cache-control"])), `${r.status} ${r.text.slice(0, 200)}`);
+  check("sitemap: no titles, emails or posters", !/Analyst|hr@hireco|postedBy/.test(r.text) && !r.text.includes(String(ids.EMP)));
   r = await call("GET", "/api/jobs-web/config");
   check("config: upload limit 10 MB, the app's store links", r.json?.maxUploadMb === 10 && /com\.aqkhan110\.tdc/.test(r.json.store.android) && /id6765877675/.test(r.json.store.ios));
 
