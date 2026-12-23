@@ -40,6 +40,7 @@ check(`no secret-shaped strings in ${files.length} tracked files`, hits.length =
 const envs = files.filter((f) => /(^|\/)\.env(\.|$)/.test(f) && !/\.env\.example$/.test(f));
 check("no .env file tracked (only .env.example)", envs.length === 0, envs.join(" | "));
 check("scratch/check_shopify_token.js is gone", !files.includes("scratch/check_shopify_token.js"));
+check("nothing under scratch/ is tracked (local one-off scripts stay local)", !files.some((f) => f.startsWith("scratch/")), files.filter((f) => f.startsWith("scratch/")).join(" | "));
 const ignore = fs.readFileSync(path.join(SERVER, ".gitignore"), "utf8");
 check(".gitignore keeps scratch/ and .env out", /^scratch\/$/m.test(ignore) && /^\.env/m.test(ignore));
 check("no logs tracked (.expo/dev/logs, *.log)", !files.some((f) => /(^|\/)\.expo\/dev\/logs\/|\.log$/i.test(f)), files.filter((f) => /(^|\/)\.expo\/dev\/logs\/|\.log$/i.test(f)).join(" | "));

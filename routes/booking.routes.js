@@ -9,9 +9,11 @@ const { track } = require('../services/engagement');
 
 // fix/security-hotfix (H1): the server decides what a booking costs and its status. Only these fields come from the
 // app; the package (name, category, location, price) is read from the database, the status is always "pending"
-// (an admin confirms it: PUT /api/admin/bookings/:id) and the total is price x travellers x PKR_PER_USD. Package
-// prices are in US dollars; the app shows and stores the total in rupees at the same fixed rate (BookingScreen.js).
-const PKR_PER_USD = 280;
+// (an admin confirms it: PUT /api/admin/bookings/:id) and the total is price x travellers x the rupee rate. Package
+// prices are in US dollars; the rate is BOOKING_PKR_RATE (default 280, the app's BookingScreen.js estimate), read on
+// each booking; a missing, zero or non-number value means 280.
+const DEFAULT_PKR_RATE = 280;
+const pkrRate = () => { const n = Number(process.env.BOOKING_PKR_RATE); return Number.isFinite(n) && n > 0 ? n : DEFAULT_PKR_RATE; };
 const MAX_TRAVELERS = 50;
 const PAYMENT_METHODS = ['Cash on Delivery', 'Credit Card', 'Bank Transfer'];
 const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -37,7 +39,7 @@ function bookingFrom(body, user, pkg) {
       customerPhone: str(body.customerPhone, 40),
       travelDate,
       numberOfTravelers: travelers,
-      totalAmount: Math.round(price * travelers * PKR_PER_USD),
+      totalAmount: Math.round(price * travelers * pkrRate()),
       specialRequests: str(body.specialRequests, 1000),
       paymentMethod,
       status: 'pending',
@@ -151,4 +153,4 @@ router.put('/cancel/:id', authMiddleware, async (req, res) => {
 
 module.exports = router;
 module.exports.bookingFrom = bookingFrom;
-module.exports.PKR_PER_USD = PKR_PER_USD;
+module.exports.pkrRate = pkrRate;
