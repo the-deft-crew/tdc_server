@@ -296,6 +296,9 @@ const FLAGS = {
   // feat/ambassador-popup: "become a tdc ambassador" once, for a student who just signed up on their phone, after the
   // onboarding tour and the permission asks (app: crew/AmbassadorPopupHost.js). Student default ON (Features page
   // switch); FLAG_AMBASSADOR_POPUP_V1=off is the kill switch. Needs ambassadorV2 (the application) too.
+  // feat/video-popup: the video popup an admin schedules (routes/adminAppPopups.routes.js). On by default: nobody sees
+  // anything until an admin makes a popup live (or "test" for admins only). FLAG_VIDEO_POPUP_V1=off is the kill switch.
+  videoPopupV1: { default: true, client: false },
   ambassadorPopupV1: { default: false, client: true, grant: { roles: ["student"], label: "Ambassador popup (new students)" } },
 };
 
