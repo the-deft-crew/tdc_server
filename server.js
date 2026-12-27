@@ -337,6 +337,8 @@ app.use('/api/analytics', require('./routes/analytics.routes')); // admin / bran
 
 // 🆕 admin crew
 app.use('/api/admin/crew', require('./routes/adminCrew.routes'));
+app.use("/api/app-popup", require("./routes/appPopup.routes")); // feat/video-popup: the video popup the app shows once (e.g. New Year)
+app.use("/api/admin/app-popups", require("./routes/adminAppPopups.routes")); // feat/video-popup: upload and schedule it (admins, push.send)
 app.use("/api/crew", require("./routes/crew.routes")); // P2: the ambassador programme for students (flag ambassadorV2)
 // ---------------- SOCKET.IO CHAT & CALL HANDLER ----------------
 // moved unchanged to socket/chatHandlers.js (SEC-1)
