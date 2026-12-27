@@ -11,7 +11,7 @@
 //
 // Access tokens (Railway env; values are never logged):
 //   EXPO_ACCESS_TOKEN_112506B0  → @aqkhan622/Testting (112506b0-…)
-//   EXPO_ACCESS_TOKEN_D14CDF3A  → @aqkhan621/tdc      (d14cdf3a-…)
+//   EXPO_ACCESS_TOKEN_D14CDF3A  → @tdc007/tdc         (d14cdf3a-…; owner aqkhan621 until 27 Dec 2026: a token of the tdc007 account)
 //   EXPO_ACCESS_TOKEN           → fallback for both, and for tokens of unknown project
 // Any other project: EXPO_ACCESS_TOKEN_<first 8 characters of its id, upper case>.
 // Without a token Expo only accepts the send while Enhanced Push Security is off.
@@ -21,7 +21,8 @@ const { Expo } = require('expo-server-sdk');
 
 const PROJECTS = [
   { id: '112506b0-7553-4a1b-afeb-6a37019cc15f', name: '@aqkhan622/Testting' },
-  { id: 'd14cdf3a-2494-4d4f-bee0-90f862bf3389', name: '@aqkhan621/tdc' },
+  // 27 Dec 2026: the owner moved this project from aqkhan621 to tdc007; Expo may still name it either way
+  { id: 'd14cdf3a-2494-4d4f-bee0-90f862bf3389', name: '@tdc007/tdc', aliases: ['@aqkhan621/tdc'] },
 ];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isProjectId = (v) => UUID_RE.test(String(v || ''));
@@ -36,7 +37,7 @@ const label = (projectId) => {
 function projectFromExperience(key) {
   const k = String(key || '').trim();
   if (isProjectId(k)) return k.toLowerCase();
-  const p = PROJECTS.find((x) => x.name.toLowerCase() === k.toLowerCase());
+  const p = PROJECTS.find((x) => [x.name, ...(x.aliases || [])].some((n) => n.toLowerCase() === k.toLowerCase()));
   return p ? p.id : null;
 }
 
