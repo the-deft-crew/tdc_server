@@ -37,13 +37,20 @@ function checkFiles({ video, poster } = {}) {
   if (poster && poster.size > MAX_POSTER_MB * 1048576) throw new MediaError("POSTER_TOO_BIG", `the cover image can be at most ${MAX_POSTER_MB} MB`);
 }
 
+// the same transformation for the eager copy and the URL the app plays, so the app gets the copy already made
+const PLAY = Object.freeze({ format: "mp4", transformation: [{ width: 720, crop: "limit" }, { quality: "auto", video_codec: "h264" }] });
+const FRAME = Object.freeze({ format: "jpg", transformation: [{ start_offset: "0" }, { width: 720, crop: "limit" }] });
+
 async function saveVideo(file) {
   if (!file) return null;
   if (!isKind(file, VIDEO)) throw new MediaError("VIDEO_TYPE", "the video must be an MP4, MOV or WebM file");
   if (!deps.cloud().hasCloudinary) throw Object.assign(new MediaError("NO_STORAGE", "video storage isn't set up on the server"), { status: 503 });
-  const r = await deps.upload(file.buffer, { resource_type: "video", folder: FOLDER, overwrite: false });
-  const play = deps.url(r.public_id, { resource_type: "video", format: "mp4", transformation: [{ width: 720, crop: "limit" }, { quality: "auto", video_codec: "h264" }] });
-  const frame = deps.url(r.public_id, { resource_type: "video", format: "jpg", transformation: [{ start_offset: "0" }, { width: 720, crop: "limit" }] });
+  // fix/video-popup-device: the phone copy and the first frame are made right after the upload (eager, in the
+  // background), not on the first phone's request. Made on the fly, a big video takes longer than the app's
+  // 20 s wait, and at 00:00 on 1 January many phones ask at once.
+  const r = await deps.upload(file.buffer, { resource_type: "video", folder: FOLDER, overwrite: false, eager: [PLAY, FRAME], eager_async: true });
+  const play = deps.url(r.public_id, { resource_type: "video", ...PLAY });
+  const frame = deps.url(r.public_id, { resource_type: "video", ...FRAME });
   return { videoPublicId: r.public_id, videoUrl: r.secure_url, playUrl: play, posterUrl: frame, durationSec: Math.round(Number(r.duration) || 0), sizeBytes: Number(r.bytes) || file.size || 0 };
 }
 
@@ -61,4 +68,5 @@ async function destroy(publicId) {
   try { await deps.destroy(publicId); } catch (e) { console.warn("[app-popup] old video not removed:", e.message); }
 }
 
-module.exports = { checkFiles, saveVideo, savePoster, destroy, deps, MediaError, MAX_VIDEO_MB, MAX_POSTER_MB, VIDEO, IMAGE };
+module.exports = {
+  PLAY, FRAME, checkFiles, saveVideo, savePoster, destroy, deps, MediaError, MAX_VIDEO_MB, MAX_POSTER_MB, VIDEO, IMAGE };

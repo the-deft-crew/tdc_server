@@ -123,6 +123,12 @@ const seen = (id, event, k) => call("POST", `/api/app-popup/${id}/seen`, { body:
   check("nothing uploaded for a bad field or file (checked before any upload)", uploaded.length === before, String(uploaded.length - before));
   r = await make({ ...good, ctaLabel: "see the deals", ctaRoute: "Deals" }, [VIDEO, POSTER]);
   const A = r.json?.data?.item;
+  {
+    const v = uploaded.filter((u) => u.resource_type === "video").pop() || {};
+    check("the phone copy and the first frame are made at upload (eager, in the background), the same as the app plays",
+      v.eager_async === true && Array.isArray(v.eager) && v.eager[0] === media.PLAY && v.eager[1] === media.FRAME
+        && media.PLAY.format === "mp4" && media.FRAME.format === "jpg", JSON.stringify({ eager: !!v.eager, async: v.eager_async }));
+  }
   check("upload → 200, a draft with the video, a light copy to play and the cover", r.status === 200 && A?.status === "draft" && /v\d+$/.test(A.videoUrl) && /\/mp4\//.test(A.playUrl) && /image\/upload/.test(A.posterUrl) && A.durationSec === 21, r.text.slice(0, 300));
   check("the video went to Cloudinary as a video, in its own folder", uploaded.some((u) => u.resource_type === "video" && u.folder === "TDC_App_Popups"));
   check("audience defaults to every role; guests included", JSON.stringify(A?.audience) === JSON.stringify(["student", "brand", "employee", "traveler"]) && A.includeGuests === true);
