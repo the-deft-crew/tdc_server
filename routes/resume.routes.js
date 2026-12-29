@@ -28,6 +28,7 @@ const { tailorResume }                   = require('../services/resumeTailorServ
 const { generateResumePDF }              = require('../services/pdfService');
 const { optimizeParsedResume, withoutVerdicts } = require('../services/resumeIntelligenceService');
 const { isEnabled: flagEnabled } = require('../config/featureFlags');
+const resumeStandard = require('../services/resumeStandard');
 
 // ---------- resume full fix (resumeV2): the gap check's inputs ----------
 const WAIVABLE = ['experience', 'projects', 'education_extra'];
@@ -693,6 +694,8 @@ router.put('/:id', auth, rejectGuest, async (req, res) => {
 
     // 🎯 IMPORTANT: capture isComplete BEFORE mutating the document
     const wasCompleteBefore = !!resume.isComplete;
+    // feat/resume-standard: coachChatV2 on → this save is held to the resume standard (only what it adds is judged)
+    if (resumeStandard.flagOn({ id: String(req.user._id), role: req.user.role || 'student' })) resumeStandard.enforceOn(resume, 'builder');
 
     if (req.body.personalInfo) {
       const existingPI = resume.personalInfo ? (resume.personalInfo.toObject ? resume.personalInfo.toObject() : resume.personalInfo) : {};
@@ -832,6 +835,7 @@ router.put('/:id', auth, rejectGuest, async (req, res) => {
     });
   } catch (error) {
     if (sendNotEnglish(res, error)) return;
+    if (error && error.code === 'RESUME_STANDARD') return res.status(422).json({ success: false, code: 'RESUME_STANDARD', error: error.message, message: error.message, rules: error.rules, errors: error.errors, suggestion: error.suggestion || undefined });
     console.error('❌ Update resume error:', error);
     res.status(500).json({
       success: false,

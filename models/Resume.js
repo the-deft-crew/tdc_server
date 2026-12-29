@@ -436,6 +436,11 @@ resumeSchema.pre('save', async function () {
 resumeSchema.pre(['updateOne', 'findOneAndUpdate', 'updateMany'], async function () {
   await require('../services/resumeEnglishGuard').guardUpdate(this);
 });
+// feat/resume-standard: then the resume standard (services/resumeStandard.js). Enforced only on a save the caller marked
+// (coachChatV2 on: the builder's PUT, the coach agent); every other save is observed (rule counts in the log, no change).
+resumeSchema.pre('save', async function () {
+  await require('../services/resumeStandard').guardDoc(this);
+});
 
 // Pre-save middleware
 resumeSchema.pre('save', function () {

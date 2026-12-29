@@ -35,6 +35,8 @@ async function load(userId, resumeId) {
   const Session = require('../../models/ResumeCoachSession');
   const doc = await Resume.findOne({ _id: resumeId, user: userId });
   if (!doc) throw new A.AgentError(404, 'NOT_FOUND', 'resume not found');
+  // feat/resume-standard: coachChatV2 on → the agent's saves are held to the resume standard (off: observed only)
+  await require('../resumeStandard').enforceForUser(doc, userId, 'coach');
   let session = await Session.findOne({ user: userId, resume: resumeId });
   if (!session) session = new Session({ user: userId, resume: resumeId, messages: [], state: {} });
   if (!session.agent || typeof session.agent !== 'object') session.agent = { steps: [], turns: 0, failures: 0, working: null, summary: '', pending: null };
@@ -70,6 +72,7 @@ async function saveResume(doc, out) {
   }
   try { await doc.save(); } catch (e) {
     if (e && e.code === 'NOT_ENGLISH') throw new A.AgentError(422, 'NOT_ENGLISH', e.message);
+    if (e && e.code === 'RESUME_STANDARD') throw new A.AgentError(422, 'RESUME_STANDARD', e.message);
     throw e;
   }
 }
@@ -165,7 +168,7 @@ async function edit(userId, resumeId, { field, entryId, title, bullets } = {}) {
     if (lines.length && e.draft) e.set('draft', undefined);
   }
   doc.markModified(f);
-  try { await doc.save(); } catch (err) { if (err && err.code === 'NOT_ENGLISH') throw new A.AgentError(422, 'NOT_ENGLISH', err.message); throw err; }
+  try { await doc.save(); } catch (err) { if (err && err.code === 'NOT_ENGLISH') throw new A.AgentError(422, 'NOT_ENGLISH', err.message); if (err && err.code === 'RESUME_STANDARD') throw new A.AgentError(422, 'RESUME_STANDARD', err.message); throw err; }
   const saved = plainOf(doc);
   return { resume: saved, v4: scoreOf(saved) };
 }

@@ -212,6 +212,11 @@ const FLAGS = {
   // feat/coach-agent (owner, 22 Dec): the AI coach that edits the resume with tools (services/coachAgent). Off for students
   // (the portal grants accounts or a % rule), on for admins while no Railway value is set (roleOn). Off: the current coach.
   coachAgent: { default: false, client: true, roleOn: ["admin"], grant: { roles: ["student"], label: "Resume coach agent (AI edits the resume)" } },
+  // feat/resume-standard (coach chat v2, owner 29 Dec): the resume-standard check (services/resumeStandard.js) is enforced
+  // on this account's saves from the builder and the coach agent: canonical Title Case skills, no duplicates, at most 15
+  // (a "replace weakest" suggestion), no slang / emoji / chat text, coach lines in resume style. Off (everyone, no role
+  // default): the check only counts what it would reject in the log, nothing changes. Admins first, by a portal grant.
+  coachChatV2: { default: false, client: true, grant: { roles: ["admin", "student"], label: "Coach chat v2 (resume standard)" } },
   // P3c (under resumeV2): the template studio: the library (approved templates only), gallery, customisation,
   // recommended row, ATS-safe badges, embedded fonts. Off: the five templates, as today.
   resumeTemplatesV2: { default: false, client: true, grant: { roles: ["student"], label: "Resume template studio" } },
