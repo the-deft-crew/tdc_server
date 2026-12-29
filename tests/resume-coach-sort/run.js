@@ -220,7 +220,8 @@ const TOPIC = { education: "education", experience: "experience", projects: "pro
   check("skills question + a project → saved in projects, then the skills question continues", r.json?.data?.state?.topic === "skills", JSON.stringify(r.json?.data?.state));
   // awards: the same checks as certificates (the awards question, reached directly)
   const atAwards = async () => {
-    const doc = await Resume.create(baseResume());
+    // seeded like the other cases (this user already has many test resumes: the model's 2-resume check would stop a create)
+    const doc = { _id: newResume() };
     await call("GET", `/api/resume/ai/chat/${doc._id}`, { tok: T });
     const S = await reqS("./models/ResumeCoachSession").findOne({ resume: doc._id });
     S.state = { ...S.state, topic: "awards", phase: "ask", focus: true }; S.markModified("state"); await S.save();

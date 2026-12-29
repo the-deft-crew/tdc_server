@@ -894,27 +894,20 @@ resumeSchema.methods.trackDownload = function () {
   );
 };
 
-// Pre-save hook to strictly enforce maximum 2 lifetime resume creations per user (race-condition protection)
+// The model's last check on the resume limit: at most 2 resumes at a time per user, counted live, the same rule as the
+// routes (routes/resume.routes.js checkResumeLimit, which answers first under a per-user lock). This catches a path that
+// skips the routes. fix/resume-creation-limit: the error used to be built and never thrown; the user's legacy
+// resumeCreationCount is no longer read here (the routes keep it in step).
+const MAX_RESUMES = 2;
 resumeSchema.pre('save', async function () {
-  if (this.isNew && this.user) {
-    const User = mongoose.model('User');
-    const userDoc = await User.findById(this.user);
-    let creationCount = userDoc ? userDoc.resumeCreationCount : 0;
-    
-    // Self-healing auto-migration for existing users if field is missing
-    if (userDoc && (userDoc.resumeCreationCount === undefined || userDoc.resumeCreationCount === null)) {
-      const existingCount = await this.constructor.countDocuments({ user: this.user });
-      creationCount = existingCount;
-      await User.findByIdAndUpdate(this.user, { resumeCreationCount: existingCount });
-    }
-
-    if (creationCount >= 2) {
-      const err = new Error('You have used all 2 resume creations available for your account. Deleting a resume will not restore your creation limit.');
-      err.code = 'RESUME_CREATION_LIMIT_REACHED';
-      err.status = 403;
-    }
+  if (!this.isNew || !this.user) return;
+  const live = await this.constructor.countDocuments({ user: this.user });
+  if (live >= MAX_RESUMES) {
+    const err = new Error(`You can have at most ${MAX_RESUMES} resumes. Please delete one to create a new one.`);
+    err.code = 'RESUME_CREATION_LIMIT_REACHED';
+    err.status = 403;
+    throw err;
   }
-  // next();
 });
 
 const Resume = mongoose.model('Resume', resumeSchema);
