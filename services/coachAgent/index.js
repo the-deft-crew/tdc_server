@@ -15,6 +15,7 @@ const Tl = require('./tools');
 const C = require('./compact');
 const { undoSteps } = require('./undo');
 const M = require('../../utils/entryMatch');
+const V2 = require('./chatV2');
 
 let client = null;
 const ai = () => {
@@ -51,7 +52,7 @@ function workingOf(resume, w) {
 const scoreOf = (plain) => require('../../utils/resumeScoreV4').scoreV4(plain);
 const agentMessages = (session) => list(session.messages).filter((m) => m && m.agent).slice(-60);
 
-async function start(userId, resumeId) {
+async function start(userId, resumeId, { v2 = false } = {}) {
   const { doc, session } = await load(userId, resumeId);
   if (!agentMessages(session).length) {
     session.messages.push({ from: 'tdc', agent: true, text: HELLO, at: new Date() });
@@ -59,7 +60,9 @@ async function start(userId, resumeId) {
     await session.save();
   }
   const plain = plainOf(doc);
-  return { messages: agentMessages(session), buttons: Tl.buttonsOf(session.agent.pending), working: workingOf(plain, session.agent.working), resume: plain, v4: scoreOf(plain), turns: session.agent.turns || 0 };
+  const out = { messages: agentMessages(session), buttons: Tl.buttonsOf(session.agent.pending), working: workingOf(plain, session.agent.working), resume: plain, v4: scoreOf(plain), turns: session.agent.turns || 0 };
+  if (v2) { const st = stateOf(session); out.proposal = { items: st.items.map(V2.publicItem) }; out.preview = V2.applyItems(plain, st.items); }
+  return out;
 }
 
 // writes the turn's touched sections to the resume and saves it once (models/Resume.js runs the English guard)
@@ -100,8 +103,9 @@ async function finish({ doc, session }, out, meMsg) {
   return { messages: [meMsg, tdc].filter(Boolean), changes: out.changes, buttons: out.buttons, turn: tdc.turn, working: workingOf(saved, ag.working), resume: saved, v4: scoreOf(saved) };
 }
 
-async function say(userId, resumeId, { text, input } = {}) {
+async function say(userId, resumeId, { text, input, v2 = false } = {}) {
   const ctx = await load(userId, resumeId);
+  if (v2) return sayV2(ctx, { text, input });
   const { doc, session } = ctx;
   let out;
   try {
@@ -173,4 +177,129 @@ async function edit(userId, resumeId, { field, entryId, title, bullets } = {}) {
   return { resume: saved, v4: scoreOf(saved) };
 }
 
-module.exports = { start, say, choose, skill, undo, edit, AgentError: A.AgentError, HELLO, _setClient: (c) => { client = c; } };
+// ---------- coach chat v2 (flag coachChatV2): suggestions wait for the student's tap; nothing is saved by a turn ----------
+//   say (v2)  → one AI turn on the resume WITH the pending suggestions applied; its changes and chips become pending
+//               items (each checked by the resume standard, coach rules); the reply in the student's language; the next
+//               question from the goals (never a filled section; at most 2 follow-ups per goal; "skip" needs no AI)
+//   confirm   → the tapped items saved (the save hook enforces the standard again), the rejected ones removed;
+//               the saved ones can be undone like any agent turn
+const MAX_ITEMS = 12;
+const SAVED = { en: 'Saved to your resume ✅', roman_ur: 'Resume mein save ho gaya ✅', ur: 'ریزیومے میں محفوظ ہو گیا ✅', sd: 'ريزيومي ۾ محفوظ ٿي ويو ✅' };
+const LEFT_OUT = { en: 'Okay, left that out.', roman_ur: 'Theek hai, nahi daala.', ur: 'ٹھیک ہے، شامل نہیں کیا۔', sd: 'ٺيڪ آهي، شامل نه ڪيو.' };
+function stateOf(session) {
+  const st = session.agent.v2 && typeof session.agent.v2 === 'object' ? session.agent.v2 : {};
+  return { items: list(st.items), next: Number(st.next) || 1, skipped: list(st.skipped), topic: st.topic || null, lang: V2.LANGS.includes(st.lang) ? st.lang : 'en', formal: !!st.formal, asked: str(st.asked) };
+}
+const counts = (arr) => { const c = {}; for (const x of arr) c[x] = (c[x] || 0) + 1; return Object.entries(c).map(([k, v]) => `${k}:${v}`).join(',') || 'none'; };
+
+async function sayV2({ doc, session }, { text, input }) {
+  const st = stateOf(session);
+  const saved = plainOf(doc);
+  const view = V2.applyItems(saved, st.items);
+  const goals = V2.goalsOf(view, st.skipped);
+  const voice = input === 'voice';
+  const cleaned = require('./lang').clean(text, { voice });
+  if (!cleaned) throw new A.AgentError(400, 'NO_TEXT', 'type or say something first.');
+  let reply; let goal; let lang = st.lang; let formal = st.formal; let items = st.items; let out = null; let dropped = [];
+  if (V2.isSkip(cleaned)) {
+    // "skip" always works: no AI, the goal set aside for this chat, the next question in the student's language
+    const was = st.topic && st.topic.goal;
+    if (was && was !== 'done' && !st.skipped.includes(was)) st.skipped.push(was);
+    const g2 = V2.goalsOf(view, st.skipped);
+    goal = g2.open[0] || 'done';
+    reply = V2.nextLine(goal, lang, view, formal);
+  } else {
+    try {
+      out = await A.runTurn({ resume: view, agent: session.agent, messages: session.messages, text: cleaned, input: voice ? 'voice' : 'text', ai: ai(), v2: { goals, asked: st.asked, prior: st.lang } });
+    } catch (e) {
+      if (e instanceof A.AgentError && e.code === 'AI_UNAVAILABLE') {
+        session.agent = { ...session.agent, failures: (Number(session.agent.failures) || 0) + 1 };
+        session.markModified('agent');
+        await session.save().catch(() => {});
+        e.fallback = session.agent.failures >= 2;
+      }
+      throw e;
+    }
+    lang = out.lang; formal = out.formal;
+    // chips: kept only with evidence in the student's own words that shows the skill (any language)
+    const chips = [];
+    for (const c of out.chips) { const k = V2.chipOk(c, out.originals, st.asked); if (k.ok) chips.push(k); else dropped.push(`chip_${k.why}`); }
+    let n = st.next;
+    const merged = V2.itemsOf({ saved, pending: st.items, out, chips, cards: out.changes, nextId: () => `i${n++}` });
+    st.next = n;
+    const checked = V2.checkItems(saved, merged);
+    dropped = dropped.concat(checked.dropped);
+    items = checked.items.slice(-MAX_ITEMS);
+    const after = V2.goalsOf(V2.applyItems(saved, items), st.skipped);
+    const asked = out.reply && out.reply.next_goal;
+    const valid = !!asked && (asked === 'done' ? !after.open.length : goals.open.includes(asked) || after.open.includes(asked));
+    goal = valid ? asked : (after.open[0] || 'done');
+    reply = out.replyValid && valid ? out.reply.message : null;
+    // at most 2 follow-ups on one goal: the 4th question on it moves on
+    const asks = st.topic && st.topic.goal === goal ? (Number(st.topic.asks) || 1) + 1 : 1;
+    if (asks > 3 && goal !== 'done') {
+      st.skipped.push(goal);
+      const g3 = V2.goalsOf(V2.applyItems(saved, items), st.skipped);
+      goal = g3.open[0] || 'done';
+      reply = null;
+    }
+    if (!reply) reply = V2.nextLine(goal, lang, V2.applyItems(saved, items), formal);
+  }
+  const asks = st.topic && st.topic.goal === goal ? (Number(st.topic.asks) || 1) + 1 : 1;
+  const newIds = new Set(items.map((x) => x.id).filter((id) => !st.items.some((y) => y.id === id)));
+  const ag = { ...session.agent, turns: (Number(session.agent.turns) || 0) + 1, failures: 0, working: out ? out.working : session.agent.working, pending: out ? out.pending || null : session.agent.pending || null };
+  ag.v2 = { items, next: st.next, skipped: st.skipped, topic: { goal, asks: Math.min(asks, 3) }, lang, formal, asked: reply };
+  if (out) ag.summary = C.addToSummary(ag.summary, out.changes.map((c) => c.label));
+  session.agent = ag;
+  const me = { from: 'me', agent: true, text: cleaned, english: out && out.english && out.english !== cleaned ? out.english : undefined, input: voice ? 'voice' : 'text', lang, at: new Date() };
+  const tdc = { from: 'tdc', agent: true, v2: true, text: reply, reply_language: lang, next_goal: goal, chips: items.filter((x) => x.kind === 'skill' && newIds.has(x.id)).map(V2.publicItem), suggestions: items.filter((x) => newIds.has(x.id)).map(V2.publicItem), buttons: out ? out.buttons : [], at: new Date() };
+  session.messages.push(me, tdc);
+  if (session.messages.length > KEEP_MESSAGES) session.messages = session.messages.slice(-KEEP_MESSAGES);
+  session.markModified('messages'); session.markModified('agent');
+  await session.save();
+  console.log(`[coach-agent] v2 turn items=${items.length} new=${newIds.size} dropped=${counts(dropped)} lang=${lang} calls=${(out && out.usage && out.usage.calls) || 0} model=${(out && out.model) || 'none'}`);
+  return { messages: [me, tdc], reply, reply_language: lang, next_goal: goal, chips: tdc.chips, proposal: { items: items.map(V2.publicItem) }, buttons: tdc.buttons, resume: saved, preview: V2.applyItems(saved, items), v4: scoreOf(saved), saved: false };
+}
+
+async function confirm(userId, resumeId, { accept = [], reject = [] } = {}) {
+  const { doc, session } = await load(userId, resumeId);
+  const st = stateOf(session);
+  const ids = new Set(st.items.map((x) => String(x.id)));
+  const yes = list(accept).map(String).filter((id) => ids.has(id));
+  const no = new Set(list(reject).map(String).filter((id) => ids.has(id) && !yes.includes(id)));
+  if (!yes.length && !no.size) throw new A.AgentError(409, 'NOTHING_PENDING', 'those suggestions are gone. send a new message.');
+  const turn = (Number(session.agent.turns) || 0) + 1;
+  const saved = plainOf(doc);
+  const r = V2.confirmItems(saved, st.items, yes, turn);
+  if (r.applied.length) {
+    // the standard once more (coach rules) before the save; the save hook checks it again
+    const patch = {};
+    const skills = r.applied.filter((x) => x.kind === 'skill').map((x) => x.label);
+    if (skills.length) patch.addSkills = skills;
+    const entries = r.applied.filter((x) => x.kind === 'entry' && x.after && ['workExperience', 'projects', 'activities', 'volunteering'].includes(x.field)).map((x) => ({ field: x.field, entryId: x.entryId, current: !!x.after.current, lines: M.linesOfEntry(x.field, x.after) }));
+    if (entries.length) patch.entries = entries;
+    const check = require('../resumeStandard').check(patch, saved, { source: 'coach' });
+    if (!check.ok) {
+      const err = new A.AgentError(422, 'RESUME_STANDARD', check.suggestion ? check.suggestion.message : 'part of this doesn\'t meet the resume standard');
+      err.suggestion = check.suggestion || undefined;
+      throw err;
+    }
+    await saveResume(doc, { changed: true, touched: V2.touchedOf(r.applied), resume: r.resume });
+  }
+  const now = plainOf(doc);
+  // undo: like any agent turn (the entry's look as saved)
+  const steps = r.steps.map((s) => (s.entryId ? { ...s, sig: Tl.sigOf(s.field, list(now[s.field]).find((e) => String(e._id) === String(s.entryId)) || null) } : s));
+  const gone = new Set([...yes, ...no]);
+  const ag = { ...session.agent, turns: r.applied.length ? turn : session.agent.turns, steps: [...list(session.agent.steps), ...steps].filter((s) => s.turn > turn - KEEP_TURNS).slice(-80) };
+  ag.v2 = { ...(session.agent.v2 || {}), items: st.items.filter((x) => !gone.has(String(x.id))) };
+  session.agent = ag;
+  const text = r.applied.length ? SAVED[st.lang] : LEFT_OUT[st.lang];
+  const tdc = { from: 'tdc', agent: true, v2: true, text, reply_language: st.lang, saved: r.applied.map(V2.publicItem), turn: r.applied.length ? turn : null, at: new Date() };
+  session.messages.push(tdc);
+  session.markModified('messages'); session.markModified('agent');
+  await session.save();
+  console.log(`[coach-agent] v2 confirm saved=${r.applied.length} rejected=${no.size} left=${ag.v2.items.length}`);
+  return { messages: [tdc], saved: r.applied.length, rejected: no.size, turn: tdc.turn, proposal: { items: ag.v2.items.map(V2.publicItem) }, resume: now, preview: V2.applyItems(now, ag.v2.items), v4: scoreOf(now) };
+}
+
+module.exports = { start, say, confirm, choose, skill, undo, edit, AgentError: A.AgentError, HELLO, _setClient: (c) => { client = c; } };
