@@ -259,6 +259,8 @@ async function post(url, body, auth) {
   if (response.status >= 500) throw new Error("TDC is temporarily unavailable. Try again shortly.");
   const data = await response.json().catch(() => ({}));
   if (data.needsVerification) throw new Error("This TDC account's email address isn't verified yet. Verify it in the tdc app, then sign in again.");
+  // (the login's 401 since fix/security-hotfix; its own text is lower-case and terse)
+  if (data.code === "LOGIN_FAILED") throw new Error("The email or password is incorrect. Check them and try again.");
   if (!response.ok) throw new Error(data.error || data.message || "Try again from Shopify Admin.");
   return data;
 }

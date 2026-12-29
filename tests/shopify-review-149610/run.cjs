@@ -310,13 +310,17 @@ test("the review account can't confirm someone else's brand, and other brands ca
 test("8 wrong passwords don't lock the review email; the right password still works; other emails still lock", async () => {
   await reviewAccount();
   for (let i = 0; i < 8; i++) {
-    await status(await request("/api/auth/login", {}, { email: reviewEmail, password: "wrong-" + i }), 401);
+    const body = JSON.parse(await status(await request("/api/auth/login", {}, { email: reviewEmail, password: "wrong-" + i }), 401));
+    assert.equal(body.code, "LOGIN_FAILED"); // (fix/security-hotfix: one answer for a wrong email or password)
   }
   const { token } = JSON.parse(await status(await request("/api/auth/login", {}, { email: reviewEmail, password: reviewPassword }), 200));
   assert.ok(token);
+  // a reviewer who types the email with capitals or spaces still signs in
+  const typed = JSON.parse(await status(await request("/api/auth/login", {}, { email: "  " + reviewEmail.toUpperCase() + " ", password: reviewPassword }), 200));
+  assert.ok(typed.token);
   // unchanged for everyone else: the 6th try on another email is locked
   for (let i = 0; i < 5; i++) {
-    await status(await request("/api/auth/login", {}, { email: "lock-check@test.example", password: "wrong" }), 404);
+    await status(await request("/api/auth/login", {}, { email: "lock-check@test.example", password: "wrong" }), 401);
   }
   await status(await request("/api/auth/login", {}, { email: "lock-check@test.example", password: "wrong" }), 429);
 });
