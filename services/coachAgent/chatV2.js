@@ -279,7 +279,7 @@ function itemsOf({ saved, pending = [], out, chips = [], cards = [], nextId }) {
       const was = list(saved[s.field]).find((e) => e && String(e._id) === String(s.entryId)) || null;
       if (JSON.stringify(after) === JSON.stringify(was)) { drop(key); continue; }
       const card = cardOf(s);
-      put({ kind: 'entry', key, field: s.field, entryId: String(s.entryId), after: clone(after), label: (card && card.label) || (after ? `${M.titleOf(s.field, after) || 'entry'}` : 'remove an entry'), turn: s.turn });
+      put({ kind: 'entry', key, field: s.field, entryId: String(s.entryId), after: clone(after), label: (card && card.label) || (after ? `${M.titleOf(s.field, after) || 'entry'}` : 'remove an entry'), turn: s.turn, isNew: !was });
     } else if (s.path) {
       const key = `path:${s.path}`;
       const after = clone(getPath(out.resume, s.path));
@@ -333,6 +333,8 @@ function confirmItems(saved, items, acceptIds, turn) {
 }
 
 const touchedOf = (items) => [...new Set(list(items).map((x) => (x.kind === 'entry' ? x.field : x.kind === 'skill' ? 'skills' : x.path.split('.')[0])))];
-const publicItem = (x) => ({ id: x.id, kind: x.kind, label: x.label, section: x.kind === 'skill' ? 'skills' : x.field ? require('./tools').SECTION_OF[x.field] : x.path, evidence: x.evidence || undefined, suggestion: x.suggestion || undefined });
+// Batch 4: an entry also carries its field, name and lines (the app's card: Add / Edit / Skip; Edit fills the box)
+const entryView = (x) => (x.kind === 'entry' && x.after ? { field: x.field, title: M.titleOf(x.field, x.after) || '', lines: list(M.linesOfEntry(x.field, x.after)).slice(0, 6), isNew: !!x.isNew } : {});
+const publicItem = (x) => ({ id: x.id, kind: x.kind, label: x.label, section: x.kind === 'skill' ? 'skills' : x.field ? require('./tools').SECTION_OF[x.field] : x.path, evidence: x.evidence || undefined, suggestion: x.suggestion || undefined, ...entryView(x) });
 
 module.exports = { detectLanguage, formalOf, isSkip, goalsOf, goalOk, question, ack, nextLine, chipsLine, replyOk, replyIssues, Q, chipOk, saidBy, applyItems, itemsOf, checkItems, confirmItems, touchedOf, publicItem, SHOWS, LANGS };

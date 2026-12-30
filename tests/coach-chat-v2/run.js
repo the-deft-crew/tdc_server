@@ -130,6 +130,7 @@ const SCRIPT_RE = /[\u0600-\u06FF]/;
   const d4 = r.json.data;
   check("1f. [Teamwork] [Attention to Detail] + a project suggestion; nothing on the resume yet", labels(d4) === "Teamwork,Attention to Detail" && d4.proposal.items.some((x) => x.kind === "entry" && x.section === "projects") && (await fresh(c4)).projects.length === p4, JSON.stringify(d4.proposal));
   const projItem = d4.proposal.items.find((x) => x.kind === "entry");
+  check("2f. (Batch 4) an entry item carries its field, name and lines for the app's card (Add / Edit / Skip), new: true", projItem.field === "projects" && /Group Assignment/i.test(projItem.title) && projItem.lines.length === 2 && /Combined every member/.test(projItem.lines[0]) && projItem.isNew === true, JSON.stringify(projItem));
   r = await confirm(c4, [projItem.id]);
   const a4 = await fresh(c4);
   const gp = a4.projects.find((p) => /Group Assignment/i.test(p.name));
@@ -195,6 +196,20 @@ const SCRIPT_RE = /[\u0600-\u06FF]/;
   check("6a. the 16th skill is still suggested, with the replace-weakest suggestion (never dropped silently)", capItem && capItem.label === "Delegation" && capItem.suggestion && capItem.suggestion.action === "replace_weakest", JSON.stringify(capItem));
   r = await confirm(c12, [capItem.id]);
   check("6b. confirming it → 422 RESUME_STANDARD with the suggestion; the 15 stay", r.status === 422 && r.json.code === "RESUME_STANDARD" && r.json.suggestion && (await fresh(c12)).skills.length === 15, JSON.stringify(r.json));
+  // Batch 4: the student picks "replace weakest" → confirm { accept, replace: { id: weakest } }
+  const weakest = capItem.suggestion.remove;
+  r = await h.call("POST", `/api/resume/ai/agent/${c12}/confirm`, { tok: T, body: { accept: [capItem.id], replace: { [capItem.id]: "Not On The Resume" } } });
+  check("6c. replace with a skill that isn't on the resume → 409 NOT_ON_RESUME, nothing saved", r.status === 409 && r.json.code === "NOT_ON_RESUME" && (await fresh(c12)).skills.length === 15, JSON.stringify(r.json));
+  r = await h.call("POST", `/api/resume/ai/agent/${c12}/confirm`, { tok: T, body: { accept: [capItem.id], replace: { [capItem.id]: weakest } } });
+  const a12 = await fresh(c12);
+  check(`6d. replace weakest ("${weakest}") → saved: still 15, Delegation in, "${weakest}" out`, r.status === 200 && r.json.data.saved === 1 && r.json.data.replaced === 1 && a12.skills.length === 15 && a12.skills.some((s) => s.name === "Delegation") && !a12.skills.some((s) => s.name === weakest), `${r.status} ${JSON.stringify(a12.skills.map((s) => s.name))}`);
+  const u12 = await h.call("POST", `/api/resume/ai/agent/${c12}/undo`, { tok: T, body: { turn: r.json.data.turn } });
+  const b12 = await fresh(c12);
+  check("6e. undo puts it back the way it was: the replaced skill back, Delegation gone", u12.status === 200 && JSON.stringify(b12.skills.map((s) => s.name)) === JSON.stringify(fifteen), JSON.stringify(b12.skills.map((s) => s.name)));
+  r = await h.call("POST", `/api/resume/ai/agent/${c12}/confirm`, { tok: T, body: { accept: [], reject: ["zz"], replace: { zz: "Canva" } } });
+  check("6f. replace without accepting the item: ignored (nothing taken off)", (await fresh(c12)).skills.length === 15 && r.status === 409);
+  r = await h.call("POST", `/api/resume/ai/agent/${c12}/confirm`, { tok: T, body: { accept: ["i9"], replace: "Canva" } });
+  check("6g. a bad replace (not an object) is ignored", r.status === 409 && (await fresh(c12)).skills.length === 15);
 
   // ---------- 7. flag off: the old agent ----------
   delete process.env.FLAG_COACH_CHAT_V2;

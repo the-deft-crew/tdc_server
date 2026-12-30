@@ -217,7 +217,9 @@ async function sayV2({ doc, session }, { text, input }) {
   return { messages: [me, tdc], reply, reply_language: lang, next_goal: goal, chips: tdc.chips, proposal: { items: items.map(V2.publicItem) }, buttons: tdc.buttons, resume: saved, preview: V2.applyItems(saved, items), v4: scoreOf(saved), saved: false };
 }
 
-async function confirm(userId, resumeId, { accept = [], reject = [] } = {}) {
+// replace (Batch 4): { itemId: skill name on the resume } for an accepted skill at the 15-skill cap: that skill comes off
+// in the same save (the student picked "replace weakest"; nothing is ever dropped without the tap). Undo puts it back.
+async function confirm(userId, resumeId, { accept = [], reject = [], replace = {} } = {}) {
   const { doc, session } = await load(userId, resumeId);
   const st = stateOf(session);
   const ids = new Set(st.items.map((x) => String(x.id)));
@@ -226,7 +228,13 @@ async function confirm(userId, resumeId, { accept = [], reject = [] } = {}) {
   if (!yes.length && !no.size) throw new A.AgentError(409, 'NOTHING_PENDING', 'those suggestions are gone. send a new message.');
   const turn = (Number(session.agent.turns) || 0) + 1;
   const saved = plainOf(doc);
-  const r = V2.confirmItems(saved, st.items, yes, turn);
+  const skillOf = (n) => require('../resumeStandard').matchName(n).canonical || String(n || '').trim();
+  const off = new Set(Object.entries(replace || {}).filter(([id]) => yes.includes(String(id)) && st.items.some((x) => String(x.id) === String(id) && x.kind === 'skill')).map(([, n]) => skillOf(n).toLowerCase()).filter(Boolean));
+  const base = off.size ? { ...saved, skills: list(saved.skills).filter((x) => !off.has(skillOf(x && x.name).toLowerCase())) } : saved;
+  if (off.size && base.skills.length === list(saved.skills).length) throw new A.AgentError(409, 'NOT_ON_RESUME', 'that skill isn\'t on your resume any more.');
+  const r = V2.confirmItems(base, st.items, yes, turn);
+  // undo puts the replaced skill back too: the skills step starts from the resume as it was
+  if (off.size) for (const s of r.steps) if (s.path === 'skills') s.before = JSON.parse(JSON.stringify(list(saved.skills)));
   if (r.applied.length) {
     // the standard once more (coach rules) before the save; the save hook checks it again
     const patch = {};
@@ -234,13 +242,13 @@ async function confirm(userId, resumeId, { accept = [], reject = [] } = {}) {
     if (skills.length) patch.addSkills = skills;
     const entries = r.applied.filter((x) => x.kind === 'entry' && x.after && ['workExperience', 'projects', 'activities', 'volunteering'].includes(x.field)).map((x) => ({ field: x.field, entryId: x.entryId, current: !!x.after.current, lines: M.linesOfEntry(x.field, x.after) }));
     if (entries.length) patch.entries = entries;
-    const check = require('../resumeStandard').check(patch, saved, { source: 'coach' });
+    const check = require('../resumeStandard').check(patch, base, { source: 'coach' });
     if (!check.ok) {
       const err = new A.AgentError(422, 'RESUME_STANDARD', check.suggestion ? check.suggestion.message : 'part of this doesn\'t meet the resume standard');
       err.suggestion = check.suggestion || undefined;
       throw err;
     }
-    await saveResume(doc, { changed: true, touched: V2.touchedOf(r.applied), resume: r.resume });
+    await saveResume(doc, { changed: true, touched: [...new Set([...V2.touchedOf(r.applied), ...(off.size ? ['skills'] : [])])], resume: r.resume });
   }
   const now = plainOf(doc);
   // undo: like any agent turn (the entry's look as saved)
@@ -254,8 +262,8 @@ async function confirm(userId, resumeId, { accept = [], reject = [] } = {}) {
   session.messages.push(tdc);
   session.markModified('messages'); session.markModified('agent');
   await session.save();
-  console.log(`[coach-agent] v2 confirm saved=${r.applied.length} rejected=${no.size} left=${ag.v2.items.length}`);
-  return { messages: [tdc], saved: r.applied.length, rejected: no.size, turn: tdc.turn, proposal: { items: ag.v2.items.map(V2.publicItem) }, resume: now, preview: V2.applyItems(now, ag.v2.items), v4: scoreOf(now) };
+  console.log(`[coach-agent] v2 confirm saved=${r.applied.length} rejected=${no.size} replaced=${off.size} left=${ag.v2.items.length}`);
+  return { messages: [tdc], saved: r.applied.length, rejected: no.size, replaced: off.size, turn: tdc.turn, proposal: { items: ag.v2.items.map(V2.publicItem) }, resume: now, preview: V2.applyItems(now, ag.v2.items), v4: scoreOf(now) };
 }
 
 module.exports = { start, say, confirm, choose, skill, undo, edit, AgentError: A.AgentError, HELLO, _setClient: (c) => { client = c; } };
