@@ -419,4 +419,55 @@ async function transcribe(buffer, mime = "audio/m4a", lang = null) {
   return { text, lang: language, ...(fixed ? { converted: true } : {}) };
 }
 
-module.exports = { coach, check, autofix, transcribe, softSkills, CoachError, VERBS, askJson, guard, corpusOf, rewriteV3, summaryV3, probeV3, spelling, coachModel, REWRITE_PROMPT, SUMMARY_V3_PROMPT, PROBE_PROMPT, _setClient: (c) => { client = c; }, _spellCache: spellCache };
+// ---------- speak mode v2 (flag coachChatV2): one mic, no language picked ----------
+// The app sends no language. The model detects it; the answer is { text, language, confident }:
+//   language  en | roman_ur | ur | sd, read from the text itself (Sindhi by its own letters: ڪ ڳ ڱ ڻ ٿ ٻ ڄ ڀ ڦ ڍ ڊ ڏ ڌ ٺ ٽ ڇ ڃ)
+//   confident false when the student should check the text before sending (a quiet / noisy recording, Hindi letters
+//             that had to be converted, a language we don't coach in)
+// Hindi letters (Devanagari) back: Urdu speech is often taken for Hindi, so it is asked again as Urdu (with an Urdu
+// prompt); if Hindi letters still come back they are converted letter by letter. Nothing heard (silence, noise, the
+// model's usual words for silence) → text "". The audio and the text are never stored or logged.
+const AUTO_LANGS = new Set(["english", "urdu", "hindi", "sindhi", "punjabi", "en", "ur", "hi", "sd", "pa"]);
+// what the model tends to write for silence or noise
+const SILENCE = /^(?:thank you(?: (?:so much|very much))?|thanks(?: for watching)?|you|bye|okay|ok|hmm+|uh+|um+|\.+|…|شکریہ|شكرا|धन्यवाद|subtitles? by .*|please subscribe.*)[\s.!؟?۔]*$/i;
+const meanOf = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+function heardOf(r) {
+  const segs = Array.isArray(r && r.segments) ? r.segments : [];
+  const nums = (k) => segs.map((s) => Number(s && s[k])).filter(Number.isFinite);
+  return { text: str(r && r.text, 2000), detected: String((r && r.language) || "").toLowerCase(), noSpeech: meanOf(nums("no_speech_prob")), logprob: meanOf(nums("avg_logprob")) };
+}
+const noiseOnly = (h) => !h.text || (h.noSpeech != null && h.noSpeech > 0.6) || (SILENCE.test(h.text) && (h.noSpeech == null || h.noSpeech > 0.2));
+const shaky = (h) => (h.noSpeech != null && h.noSpeech > 0.35) || (h.logprob != null && h.logprob < -1);
+
+async function transcribeAuto(buffer, mime = "audio/m4a") {
+  if (!buffer?.length) throw new CoachError(400, "NO_AUDIO", "nothing was recorded. tap the mic and talk.");
+  const vs = require("../utils/voiceScript");
+  const { detectLanguage } = require("./coachAgent/chatV2");
+  const { toFile } = require("openai");
+  const model = process.env.OPENAI_TRANSCRIBE_MODEL || "whisper-1";
+  const verbose = /^whisper/i.test(model); // the newer models have no verbose_json (no language, no segment scores)
+  const ask = async (extra = {}) => {
+    const file = await toFile(buffer, /wav/.test(mime) ? "answer.wav" : /webm/.test(mime) ? "answer.webm" : "answer.m4a", { type: mime });
+    return heardOf(await ai().audio.transcriptions.create({ file, model, ...(verbose ? { response_format: "verbose_json" } : {}), ...extra }, { timeout: 20000, maxRetries: 0 }));
+  };
+  const nothing = { text: "", language: null, confident: false, lang: null };
+  let h = await ask();
+  if (noiseOnly(h)) return nothing;
+  let converted = false;
+  let asked = false;
+  if (vs.hasDevanagari(h.text) || h.detected === "hindi" || h.detected === "hi") {
+    asked = true;
+    try {
+      const again = await ask({ language: "ur", prompt: vs.PROMPTS.ur });
+      if (again.text && again.text !== vs.PROMPTS.ur && !noiseOnly(again)) h = { ...again, detected: "urdu" };
+    } catch { /* keep the first answer and convert it */ }
+    if (vs.hasDevanagari(h.text)) { h = { ...h, text: vs.toArabicScript(h.text, "ur") }; converted = true; }
+  }
+  const language = detectLanguage(h.text);
+  if (language === "sd" && converted) h = { ...h, text: vs.toArabicScript(h.text, "sd") };
+  const known = !h.detected || AUTO_LANGS.has(h.detected) || asked;
+  const confident = !converted && known && !shaky(h) && h.text.split(/\s+/).length >= 2;
+  return { text: h.text, language, confident, lang: language === "roman_ur" ? "en" : language };
+}
+
+module.exports = { coach, check, autofix, transcribe, transcribeAuto, softSkills, CoachError, VERBS, askJson, guard, corpusOf, rewriteV3, summaryV3, probeV3, spelling, coachModel, REWRITE_PROMPT, SUMMARY_V3_PROMPT, PROBE_PROMPT, _setClient: (c) => { client = c; }, _spellCache: spellCache };

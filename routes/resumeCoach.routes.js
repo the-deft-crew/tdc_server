@@ -4,6 +4,7 @@
 //   POST /check       { field, text, current } → { issues }       live checks for one field (spelling cached by text)
 //   POST /autofix     { resumeId }             → { changes, patch } "fix everything", previewed; the app saves the patch
 //   POST /transcribe  multipart "audio" (≤ 60 s, ≤ 2 MB), lang en / ur / sd → { text, lang }  speak mode (also needs resumeSpeak); never stored
+//                     coachChatV2 on and no lang → { text, language: en|roman_ur|ur|sd, confident, lang } (detected)
 //   resume full fix, "build it by chatting" (services/resumeChat.js), saved per resume on the server:
 //   GET  /chat/:resumeId?topic=&alt=   → { all (the conversation so far), messages, suggestions, state, gaps, done }
 //   POST /chat/:resumeId        { text }               → the new messages (cards for what was added), suggestions, gaps
@@ -296,7 +297,10 @@ router.post("/transcribe", auth, gate("resumeV2", "resumeSpeak"), (req, res, nex
     if (!req.file?.buffer?.length) return fail(res, 400, "NO_AUDIO", "nothing was recorded. tap the mic and talk.");
     if (!keySet()) return fail(res, 503, "AI_UNAVAILABLE", "voice isn't available right now. you can type your answer.");
     if (!(await require("../utils/userRateLimit").transcribeBudget.take(String(req.userId)))) return fail(res, 429, "VOICE_DAILY_LIMIT", VOICE_DAY);
-    const out = await coach.transcribe(req.file.buffer, req.file.mimetype || "audio/m4a", raw);
+    // coachChatV2 (Batch 3): one mic and no language from the app → the language is detected and the answer says how
+    // sure it is ({ text, language, confident }). A language sent (an app before this) or the flag off: as before.
+    const auto = (raw == null || raw === "") && chatV2(req);
+    const out = auto ? await coach.transcribeAuto(req.file.buffer, req.file.mimetype || "audio/m4a") : await coach.transcribe(req.file.buffer, req.file.mimetype || "audio/m4a", raw);
     res.json({ success: true, data: out });
   } catch (e) {
     if (e instanceof coach.CoachError) return fail(res, e.status, e.code, e.message);
