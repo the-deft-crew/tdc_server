@@ -110,7 +110,7 @@ async function attempt({ ai, model, mini, resume, agent, messages, cleaned, engl
     if (replied && !rejectedNow && !info) break;
     if (replied && !rejectedNow && info && call > 0) break;
   }
-  if (mini && reply && !(v2 ? V2.replyOk(reply.message, v2.lang) : replyOk(reply))) return { ctx, escalate: 'reply_rules' };
+  if (mini && reply && !(v2 ? V2.replyOk(reply.message, v2.lang, { formal: v2.formal }) : replyOk(reply))) return { ctx, escalate: 'reply_rules' };
   return { ctx, reply, chips };
 }
 
@@ -149,7 +149,7 @@ async function runTurn({ resume, agent = {}, messages = [], text, input = 'text'
       const w2 = ctx.working && ctx.refs[ctx.working] ? { field: ctx.refs[ctx.working].field, id: ctx.refs[ctx.working].id } : null;
       const touched2 = [...new Set(ctx.steps.map((s) => (s.entryId ? s.field : s.path.split('.')[0])))];
       if (ctx.rejected) console.log(`[coach-agent] turn rejected=${ctx.rejected} calls=${usage.calls}`);
-      return { v2: true, resume: ctx.resume, changed: ctx.changed > 0, steps: ctx.steps, changes, reply: r.reply || null, replyValid: !!(r.reply && V2.replyOk(r.reply.message, lang)), lang, formal: v2opts.formal, chips: list(r.chips), originals, buttons: Tl.buttonsOf(ctx.pending), pending: ctx.pending, working: w2, english: english || '', language, usage, model: escalated ? 'strong' : 'mini', escalated, rejected: ctx.rejected, touched: touched2, cleaned };
+      return { v2: true, resume: ctx.resume, changed: ctx.changed > 0, steps: ctx.steps, changes, reply: r.reply || null, replyValid: !!(r.reply && V2.replyOk(r.reply.message, lang, { formal: v2opts.formal })), lang, formal: v2opts.formal, chips: list(r.chips), originals, buttons: Tl.buttonsOf(ctx.pending), pending: ctx.pending, working: w2, english: english || '', language, usage, model: escalated ? 'strong' : 'mini', escalated, rejected: ctx.rejected, touched: touched2, cleaned };
     }
     const reply = r.reply && replyOk(r.reply) ? r.reply : fallbackReply(changes, ctx.pending);
     const buttons = [...Tl.buttonsOf(ctx.pending), ...(ctx.pending ? [] : list(ctx.skillChips).map((s) => ({ label: s, value: s, action: 'skill' }))), ...(ctx.pending ? [] : list(r.chips).filter(englishText).map((s) => ({ label: s, value: s, action: 'text' })))].slice(0, 8);

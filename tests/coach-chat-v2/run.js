@@ -110,7 +110,7 @@ const SCRIPT_RE = /[\u0600-\u06FF]/;
   const c2 = seed();
   r = await say(c2, "sbko kaam baant ke diya, meetings k liye sbke peeche bhaga", "2 delegation");
   check("1d. [Delegation] [Coordination] from Roman Urdu evidence; the invented [Leadership] (never said) dropped", labels(r.json.data) === "Delegation,Coordination", labels(r.json.data));
-  check("3a. dropped by rule name in the log (no text)", logs.some((l) => /v2 turn .*dropped=chip_evidence_not_said:1/.test(l)));
+  check("3a. dropped by rule name in the log (no text)", logs.some((l) => /v2 turn .*rules=.*chip_evidence_not_said:1/.test(l)));
 
   // 3) 11:58 submit
   script = [{ when: /11:58/, plan: [R("Last minute hero 😄 ye dono lagayein?", "roman_ur", "soft_skills", [chip("Time management", "11:58 pe submit hote thay"), chip("Working under pressure", "11:58 pe submit hote thay")])] }];
@@ -182,7 +182,7 @@ const SCRIPT_RE = /[\u0600-\u06FF]/;
   check("4c. at most 2 follow-ups on one goal: the 4th question moves on", JSON.stringify(goalsSeen.slice(0, 3)) === JSON.stringify(["soft_skills", "soft_skills", "soft_skills"]) && goalsSeen[3] !== "soft_skills", JSON.stringify(goalsSeen));
   const before = calls.filter((c) => c.kind === "agent").length;
   r = await say(c11, "skip", "skip");
-  check("4d. \"skip\" always works: no AI call, a new goal, the question in the student's language", calls.filter((c) => c.kind === "agent").length === before && r.status === 200 && r.json.data.next_goal !== goalsSeen[3] && r.json.data.reply_language === "roman_ur" && /^Theek hai/.test(r.json.data.reply), JSON.stringify(r.json.data));
+  check("4d. \"skip\" always works: no AI call, a new goal, the question in the student's language", calls.filter((c) => c.kind === "agent").length === before && r.status === 200 && r.json.data.next_goal !== goalsSeen[3] && r.json.data.reply_language === "roman_ur" && /^Sahi/.test(r.json.data.reply), JSON.stringify(r.json.data));
   r = await say(c11, "chhoro", "skip");
   check("4e. \"chhoro\" works the same", r.status === 200 && calls.filter((c) => c.kind === "agent").length === before);
 
@@ -211,6 +211,26 @@ const SCRIPT_RE = /[\u0600-\u06FF]/;
   const said = ["baant", "samjhata", "mai hi deti", "11:58", "guests", "مہمان", "سڀني", "spelling"];
   const agentLogs = logs.filter((l) => /^\[coach-agent\]/.test(l));
   check("8. the coach's logs carry counts and rule names only, no student text", agentLogs.length > 5 && agentLogs.every((l) => !said.some((w) => l.includes(w))));
+
+  // ---------- 9. casual, peer-style fixed questions; the tone rule ----------
+  const V = reqS("./services/coachAgent/chatV2");
+  const goalsAll = ["target_role", "education", "projects", "experience", "activities", "soft_skills", "skills", "summary", "done", "chips"];
+  const POLITE = { roman_ur: /\baap\b/i, ur: /آپ/, sd: /توهان/ };
+  const rowOf = (g) => V.Q[g];
+  check("9a. every fixed question exists in all 4 languages, casual and formal", goalsAll.every((g) => ["en", "roman_ur", "ur", "sd"].every((l) => rowOf(g)[l] && rowOf(g).formal[l])));
+  check("9b. casual questions never use aap / آپ / توهان (peer style: tum / تم / تون)", goalsAll.every((g) => ["roman_ur", "ur", "sd"].every((l) => !POLITE[l].test(rowOf(g)[l]))), goalsAll.flatMap((g) => ["roman_ur", "ur", "sd"].filter((l) => POLITE[l].test(rowOf(g)[l])).map((l) => g + ":" + l)).join(","));
+  check("9c. each fixed question is in its own language and passes the reply rules (casual and formal)", goalsAll.every((g) => ["en", "roman_ur", "ur", "sd"].every((l) => V.replyOk(V.question(g, l, {}), l) && V.replyOk(V.question(g, l, {}, { formal: true }), l, { formal: true }))), goalsAll.flatMap((g) => ["en", "roman_ur", "ur", "sd"].filter((l) => !V.replyOk(V.question(g, l, {}), l)).map((l) => g + ":" + l + ":" + V.replyIssues(V.question(g, l, {}), l))).join(" | "));
+  check("9d. the peer-style lines: \"class mein presentation kon deta hai?\", \"to yehi likho na\"", /Class mein presentation kon deta hai\?/.test(V.question("soft_skills", "roman_ur", {})) && /To yehi likho na/.test(V.chipsLine("roman_ur")));
+  check("9e. formal: no emoji, the polite form", !/\p{Extended_Pictographic}/u.test(V.question("projects", "roman_ur", {}, { formal: true })) && /\bAap\b|\baap\b/.test(V.question("projects", "roman_ur", {}, { formal: true })) && /آپ/.test(V.question("projects", "ur", {}, { formal: true })));
+  check("9f. tone rule: a casual student gets no \"aap\" (reply_tone_aap); a formal one may", V.replyIssues("Zabardast, aap ne team sambhali!", "roman_ur").includes("reply_tone_aap") && !V.replyIssues("Aap ne team sambhali, zabardast.", "roman_ur", { formal: true }).includes("reply_tone_aap") && V.replyIssues("آپ نے ٹیم سنبھالی!", "ur").includes("reply_tone_aap"));
+  script = [{ when: /baant/, plan: [R("Zabardast, aap ne team sambhali! Ye add karein?", "roman_ur", "activities", [chip("Delegation", "sbko kaam baant ke diya")])] }];
+  const c14 = seed();
+  r = await say(c14, "sbko kaam baant ke diya", "tone");
+  check("9g. a casual student's \"aap\" reply is replaced by the casual chips line; the chip stays", r.json.data.reply === V.chipsLine("roman_ur") && labels(r.json.data) === "Delegation" && logs.some((l) => /v2 turn .*reply_tone_aap:1.*fallback=1/.test(l)), r.json.data.reply);
+  script = [{ when: /^I would like/, plan: [R("Thank you. Could you tell me about a society or club you were part of?", "en", "activities")] }];
+  const c15 = seed();
+  r = await say(c15, "I would like to add my university activities to my resume.", "formal");
+  check("9h. a formal English student: detected as formal, the polite reply kept as written", r.json.data.reply === "Thank you. Could you tell me about a society or club you were part of?", r.json.data.reply);
 
   console.log("\n-- sample transcripts (fake data)");
   for (const l of transcript) console.log(`   ${l}`);
