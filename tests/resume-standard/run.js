@@ -31,9 +31,9 @@ check("© ® ™ are not emoji", S.checkLines(["Built a Microsoft® Excel™ tra
 
 // ---------- 2. skills ----------
 const added = ["Delegation", "Coordination", "Working Under Pressure", "Verbal Communication", "Peer Tutoring"];
-check("the 5 new skills are soft skills with aliases; none was already in the shared list", X.SKILLS.length === 5 && X.SKILLS.every((s) => added.includes(s.name) && s.stored === "soft" && s.aliases.length >= 2) && added.every((n) => !T.skillByName(n)));
+check("the 5 new skills are in the shared list now (server and app), soft, with aliases; the server-only list is empty", added.every((n) => T.skillByName(n) && T.skillByName(n).group === "soft" && T.skillByName(n).aliases.length >= 2) && X.SKILLS.length === 0);
 check("already in the shared list (not added twice): Presentation Skills, Interpersonal Skills, Attention to Detail", ["Presentation Skills", "Interpersonal Skills", "Attention to Detail"].every((n) => T.skillByName(n) && T.skillByName(n).group === "soft"));
-check("no new name or alias clashes with the shared list", X.SKILLS.every((s) => [s.name, ...s.aliases].every((a) => !T.skillByName(a))));
+check("each new name and alias finds its own skill (no clash with another one in the shared list)", added.every((n) => [n, ...T.skillByName(n).aliases].every((a) => T.skillByName(a) && T.skillByName(a).name === n)));
 const ex = S.checkSkills(["presentation", "verbal skills", "delegating", "team coordination", "work under pressure", "time management", "team work", "attention to detail", "people skills", "peer teaching"]);
 check("the 6 examples' chips map to canonical Title Case names, stored as soft", JSON.stringify(names(ex)) === JSON.stringify(["Presentation Skills", "Verbal Communication", "Delegation", "Coordination", "Working Under Pressure", "Time Management", "Teamwork", "Attention to Detail", "Interpersonal Skills", "Peer Tutoring"]) && ex.skills.every((s) => s.group === "soft") && !ex.errors.length, JSON.stringify(names(ex)));
 const dup = S.checkSkills(["Teamwork", "Team Work", "team-work", "TEAMWORK", "team player", "Collaboration", "React", "reactjs", "React.js", "JS", "JavaScript"]);
