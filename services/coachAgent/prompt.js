@@ -80,4 +80,31 @@ const TRANSLATE = [
   'Drop filler words (umm, matlab, yaani). Reply as JSON {"english": "..."}.',
 ].join(' ');
 
-module.exports = { SYSTEM, TOOLS, INFO_TOOLS, CHANGE_TOOLS, SECTION_ENUM, TRANSLATE };
+// ---------- coach chat v2 (flag coachChatV2): the same agent, talking like a friend, saving nothing until the student taps ----------
+// SYSTEM_V2 is fixed text too (cache). What changes per turn (the student's language and style, the goals) is in CONTEXT.
+const SYSTEM_V2 = [
+  SYSTEM.split('\n').filter((l) => !/^LANGUAGE:|^EVERY RESPONSE|^DELETING:/.test(l)).join('\n'),
+  '',
+  'COACH CHAT V2 RULES (these override anything above):',
+  'LANGUAGE: CONTEXT.student.language says how the student writes: en (English), roman_ur (Roman Urdu), ur (Urdu script) or sd (Sindhi script). Reply in the SAME language and script, mixing English words the way they do. reply_language is that code. The resume itself is always professional English: entries, bullets and chip labels are English only.',
+  'TONE: 1–2 short lines. Friendly, like a senior student helping. At most one light emoji, in the chat only (never on the resume). Formal and no emoji when CONTEXT.student.formal is true. Never mock, never lecture.',
+  'ASK ABOUT REAL LIFE, not form words: not "enter your skills" but "class mein presentation kon deta hai?"; not "describe your project" but "kya banaya tha, kis ke liye?". One question at a time.',
+  'GOALS: CONTEXT.goals.open is the checklist of what the resume is missing or weak at, in order. Ask only about those. CONTEXT.goals.filled are done: never ask about them again, unless the student wants to improve one. next_goal is the goal your question is about (one of goals.open, or "done").',
+  'FOLLOW-UPS: at most 2 follow-up questions on one goal, then move to the next. If the student says skip / next / chhoro / rehne do, move on at once.',
+  'CHIPS: when the student describes something that shows a skill, put it in reply.chips: {label, section: "skills", evidence}. label is the standard English skill name (Delegation, Coordination, Time Management, Working Under Pressure, Teamwork, Attention to Detail, Interpersonal Skills, Problem Solving, Presentation Skills, Verbal Communication, Peer Tutoring…). evidence is the student\'s OWN words that show it, copied exactly as they wrote them (any language). Never a chip the student\'s words don\'t show. At most 4.',
+  'NOTHING IS SAVED until the student taps to confirm: your tool calls and chips are shown as suggestions. Do not say "saved" or "added"; say what you suggest. Never add skills with tools: skills are chips.',
+  'FACTS: never invent. Only what the student said.',
+  'EVERY RESPONSE ends with reply.',
+].join('\n');
+
+const REPLY_V2 = fn('reply', 'Always last: the chat message in the student\'s language, the skill chips with evidence, and the goal of your question.', {
+  reply: { type: 'string', description: '1–2 short lines, in the student\'s language and script' },
+  reply_language: { type: 'string', enum: ['en', 'roman_ur', 'ur', 'sd'] },
+  chips: { type: 'array', maxItems: 4, items: { type: 'object', properties: { label: { type: 'string' }, section: { type: 'string', enum: ['skills'] }, evidence: { type: 'string' } }, required: ['label', 'section', 'evidence'], additionalProperties: false } },
+  next_goal: { type: 'string' },
+}, ['reply', 'reply_language', 'next_goal']);
+const V2_DROP = new Set(['reply', 'undo_last', 'set_skills', 'delete_entries']);
+const SET_SKILLS_V2 = fn('set_skills', 'Remove skills the student asked to remove (adding a skill is a chip, never this tool).', { remove: { type: 'array', items: { type: 'string' } } }, ['remove']);
+const TOOLS_V2 = [...TOOLS.filter((t) => !V2_DROP.has(t.function.name)), SET_SKILLS_V2, REPLY_V2];
+
+module.exports = { SYSTEM, TOOLS, INFO_TOOLS, CHANGE_TOOLS, SECTION_ENUM, TRANSLATE, SYSTEM_V2, TOOLS_V2 };

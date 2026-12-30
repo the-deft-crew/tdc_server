@@ -245,12 +245,15 @@ const agentRun = (fn) => async (req, res) => {
   if (!isId(req.params.resumeId)) return fail(res, 400, "BAD_ID", "resumeId required");
   try { res.json({ success: true, data: await fn(req, res) }); } catch (e) {
     if (res.headersSent) return undefined;
-    if (e instanceof agent.AgentError) return res.status(e.status).json({ success: false, code: e.code, message: e.message, error: e.message, ...(e.fallback ? { fallback: true } : {}) });
+    if (e instanceof agent.AgentError) return res.status(e.status).json({ success: false, code: e.code, message: e.message, error: e.message, ...(e.fallback ? { fallback: true } : {}), ...(e.suggestion ? { suggestion: e.suggestion } : {}) });
     console.warn(`[coach-agent] route failed=1 type=${(e && e.name) || "Error"}`);
     return fail(res, 503, "AI_UNAVAILABLE", "the coach couldn't answer right now. try again in a moment.");
   }
 };
-router.get("/agent/:resumeId", ...AGENT, agentRun((req) => agent.start(req.userId, req.params.resumeId)));
+// coach chat v2 (flag coachChatV2 on top of coachAgent): the reply in the student's language, suggestions saved only
+// when the student taps (POST /agent/:resumeId/confirm { accept: [itemId], reject: [itemId] }). Off: as before.
+const chatV2 = (req) => on("coachChatV2", req);
+router.get("/agent/:resumeId", ...AGENT, agentRun((req) => agent.start(req.userId, req.params.resumeId, { v2: chatV2(req) })));
 router.post("/agent/:resumeId", ...AGENT, async (req, res, next) => {
   const b = req.body || {};
   if (b.choice || b.skill) return next(); // taps: no AI, no limit
@@ -261,9 +264,16 @@ router.post("/agent/:resumeId", ...AGENT, async (req, res, next) => {
   if (typeof b.skill === "string" && b.skill.trim()) return agent.skill(req.userId, req.params.resumeId, b.skill.slice(0, 40));
   const text = typeof b.text === "string" ? b.text.slice(0, 1500) : "";
   if (!text.trim()) throw new agent.AgentError(400, "NO_TEXT", "type or say something first.");
-  if (!keySet()) throw new agent.AgentError(503, "AI_UNAVAILABLE", "the coach isn't available right now. you can edit in the builder.");
-  if (!(await require("../utils/userRateLimit").agentBudget.take(String(req.userId)))) throw new agent.AgentError(429, "AGENT_DAILY_LIMIT", AGENT_DAY);
-  return agent.say(req.userId, req.params.resumeId, { text, input: b.input === "voice" ? "voice" : "text" });
+  const v2 = chatV2(req);
+  const skip = v2 && require("../services/coachAgent/chatV2").isSkip(text); // "skip" needs no AI and is never refused
+  if (!skip && !keySet()) throw new agent.AgentError(503, "AI_UNAVAILABLE", "the coach isn't available right now. you can edit in the builder.");
+  if (!skip && !(await require("../utils/userRateLimit").agentBudget.take(String(req.userId)))) throw new agent.AgentError(429, "AGENT_DAILY_LIMIT", AGENT_DAY);
+  return agent.say(req.userId, req.params.resumeId, { text, input: b.input === "voice" ? "voice" : "text", v2 });
+}));
+router.post("/agent/:resumeId/confirm", auth, gate("resumeV2", "resumeCoach", "coachAgent", "coachChatV2"), agentRun((req) => {
+  const b = req.body || {};
+  const ids = (v) => (Array.isArray(v) ? v.slice(0, 20).map((x) => String(x).slice(0, 12)) : []);
+  return agent.confirm(req.userId, req.params.resumeId, { accept: ids(b.accept), reject: ids(b.reject) });
 }));
 router.post("/agent/:resumeId/undo", ...AGENT, agentRun((req) => agent.undo(req.userId, req.params.resumeId, { turn: Number(req.body && req.body.turn), force: !!(req.body && req.body.force) })));
 router.post("/agent/:resumeId/edit", ...AGENT, agentRun((req) => {
