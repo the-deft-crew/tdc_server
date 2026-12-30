@@ -16,6 +16,8 @@ process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || "test-only-not-a-key"
 for (const k of ["OPENAI_MODEL_COACH_AGENT", "OPENAI_MODEL_COACH_AGENT_STRONG", "COACH_AGENT_TIMEOUT_MS"]) delete process.env[k];
 process.env.RATE_LIMIT_COACH_AGENT_DAY_MAX = "500";
 const h = require("../hiring-fixes/harness")(process.argv[2], { extraRoutes: [["/api/resume/ai", "./routes/resumeCoach.routes"], ["/api/resume", "./routes/resume.routes"]], models: ["Resume", "ResumeCoachSession", "AiDayUsage", "ResumeSpellCache", "ResumeCreationLock", "University", "ProfessionalProfile"] });
+// the app with the v2 coach UI says so on every resume call (utils/coachV2Client.js); older apps get the old coach
+const call = (method, url, o = {}) => h.call(method, url, { ...o, headers: { "x-resume-client": "coach-v3, coach-v4, coach-sort, coach-chat-v2", ...(o.headers || {}) } });
 const { check, oid, user, token, fake, coll, reqS } = h;
 
 const logs = [];
@@ -67,14 +69,14 @@ const SCRIPT_RE = /[\u0600-\u06FF]/;
     skills: [{ name: "Canva", group: "tools" }, { name: "Microsoft Excel", group: "tools" }, { name: "Figma", group: "tools" }], workExperience: [], activities: [], volunteering: [], certifications: [], awards: [], languages: [], ...extra });
   const seed = (extra) => { const id = oid(); fake.seed(coll("Resume"), [{ _id: id, ...base(extra) }]); return id; };
   const say = async (id, text, label) => {
-    const r = await h.call("POST", `/api/resume/ai/agent/${id}`, { tok: T, body: { text } });
+    const r = await call("POST", `/api/resume/ai/agent/${id}`, { tok: T, body: { text } });
     const d = r.json && r.json.data;
     transcript.push(`[${label}] Student: ${text}`);
     if (d) transcript.push(`[${label}] Coach (${d.reply_language}): ${d.reply}${d.chips && d.chips.length ? `   chips: ${d.chips.map((c) => `[${c.label}]`).join(" ")}` : ""}`);
     return r;
   };
   const confirm = async (id, accept, reject = [], label) => {
-    const r = await h.call("POST", `/api/resume/ai/agent/${id}/confirm`, { tok: T, body: { accept, reject } });
+    const r = await call("POST", `/api/resume/ai/agent/${id}/confirm`, { tok: T, body: { accept, reject } });
     if (label) transcript.push(`[${label}] (taps: ${accept.length} yes, ${reject.length} no) Coach: ${r.json && r.json.data ? r.json.data.messages[0].text : r.status}`);
     return r;
   };
@@ -100,7 +102,7 @@ const SCRIPT_RE = /[\u0600-\u06FF]/;
   const after1 = await fresh(c1);
   check("2a. confirm: only the accepted chip is saved (Presentation Skills, soft); the rejected one is gone", r.status === 200 && r.json.data.saved === 1 && r.json.data.rejected === 1 && after1.skills.some((s) => s.name === "Presentation Skills" && s.group === "soft") && !after1.skills.some((s) => s.name === "Verbal Communication") && r.json.data.proposal.items.length === 0, JSON.stringify(r.json.data && r.json.data.proposal));
   check("2b. the confirm message is in the student's language", r.json.data.messages[0].text === "Resume mein save ho gaya ✅");
-  const u1 = await h.call("POST", `/api/resume/ai/agent/${c1}/undo`, { tok: T, body: { turn: r.json.data.turn } });
+  const u1 = await call("POST", `/api/resume/ai/agent/${c1}/undo`, { tok: T, body: { turn: r.json.data.turn } });
   check("2c. a confirmed turn can be undone like any agent turn", u1.status === 200 && JSON.stringify(await skillNames(c1)) === JSON.stringify(before1), `${u1.status} ${JSON.stringify(await skillNames(c1))}`);
   const again = await confirm(c1, [ids1[0]]);
   check("2d. confirming an item that's already gone → 409 NOTHING_PENDING", again.status === 409 && again.json.code === "NOTHING_PENDING");
@@ -165,7 +167,7 @@ const SCRIPT_RE = /[\u0600-\u06FF]/;
   const c9 = seed();
   r = await say(c9, "میں نے ویب سائٹ بنائی", "Urdu");
   check("5b. an English reply to an Urdu message → replaced by the Urdu question; the Urdu entry never became a suggestion", r.json.data.reply_language === "ur" && SCRIPT_RE.test(r.json.data.reply) && !r.json.data.proposal.items.length, JSON.stringify(r.json.data));
-  for (const id of [c7, c8]) { const d = (await h.call("GET", `/api/resume/ai/agent/${id}`, { tok: T })).json.data; await confirm(id, d.proposal.items.map((x) => x.id)); }
+  for (const id of [c7, c8]) { const d = (await call("GET", `/api/resume/ai/agent/${id}`, { tok: T })).json.data; await confirm(id, d.proposal.items.map((x) => x.id)); }
   const all = [await fresh(c7), await fresh(c8), await fresh(c9), await fresh(c1), await fresh(c4)];
   check("5c. after every confirm: no Urdu or Sindhi anywhere on the resumes", all.every((x) => !SCRIPT_RE.test(JSON.stringify({ skills: x.skills, projects: x.projects, activities: x.activities, workExperience: x.workExperience, summary: x.professionalSummary }))));
 
@@ -198,27 +200,27 @@ const SCRIPT_RE = /[\u0600-\u06FF]/;
   check("6b. confirming it → 422 RESUME_STANDARD with the suggestion; the 15 stay", r.status === 422 && r.json.code === "RESUME_STANDARD" && r.json.suggestion && (await fresh(c12)).skills.length === 15, JSON.stringify(r.json));
   // Batch 4: the student picks "replace weakest" → confirm { accept, replace: { id: weakest } }
   const weakest = capItem.suggestion.remove;
-  r = await h.call("POST", `/api/resume/ai/agent/${c12}/confirm`, { tok: T, body: { accept: [capItem.id], replace: { [capItem.id]: "Not On The Resume" } } });
+  r = await call("POST", `/api/resume/ai/agent/${c12}/confirm`, { tok: T, body: { accept: [capItem.id], replace: { [capItem.id]: "Not On The Resume" } } });
   check("6c. replace with a skill that isn't on the resume → 409 NOT_ON_RESUME, nothing saved", r.status === 409 && r.json.code === "NOT_ON_RESUME" && (await fresh(c12)).skills.length === 15, JSON.stringify(r.json));
-  r = await h.call("POST", `/api/resume/ai/agent/${c12}/confirm`, { tok: T, body: { accept: [capItem.id], replace: { [capItem.id]: weakest } } });
+  r = await call("POST", `/api/resume/ai/agent/${c12}/confirm`, { tok: T, body: { accept: [capItem.id], replace: { [capItem.id]: weakest } } });
   const a12 = await fresh(c12);
   check(`6d. replace weakest ("${weakest}") → saved: still 15, Delegation in, "${weakest}" out`, r.status === 200 && r.json.data.saved === 1 && r.json.data.replaced === 1 && a12.skills.length === 15 && a12.skills.some((s) => s.name === "Delegation") && !a12.skills.some((s) => s.name === weakest), `${r.status} ${JSON.stringify(a12.skills.map((s) => s.name))}`);
-  const u12 = await h.call("POST", `/api/resume/ai/agent/${c12}/undo`, { tok: T, body: { turn: r.json.data.turn } });
+  const u12 = await call("POST", `/api/resume/ai/agent/${c12}/undo`, { tok: T, body: { turn: r.json.data.turn } });
   const b12 = await fresh(c12);
   check("6e. undo puts it back the way it was: the replaced skill back, Delegation gone", u12.status === 200 && JSON.stringify(b12.skills.map((s) => s.name)) === JSON.stringify(fifteen), JSON.stringify(b12.skills.map((s) => s.name)));
-  r = await h.call("POST", `/api/resume/ai/agent/${c12}/confirm`, { tok: T, body: { accept: [], reject: ["zz"], replace: { zz: "Canva" } } });
+  r = await call("POST", `/api/resume/ai/agent/${c12}/confirm`, { tok: T, body: { accept: [], reject: ["zz"], replace: { zz: "Canva" } } });
   check("6f. replace without accepting the item: ignored (nothing taken off)", (await fresh(c12)).skills.length === 15 && r.status === 409);
-  r = await h.call("POST", `/api/resume/ai/agent/${c12}/confirm`, { tok: T, body: { accept: ["i9"], replace: "Canva" } });
+  r = await call("POST", `/api/resume/ai/agent/${c12}/confirm`, { tok: T, body: { accept: ["i9"], replace: "Canva" } });
   check("6g. a bad replace (not an object) is ignored", r.status === 409 && (await fresh(c12)).skills.length === 15);
 
   // ---------- 7. flag off: the old agent ----------
   delete process.env.FLAG_COACH_CHAT_V2;
   script = [{ when: /I know Excel and Canva/, plan: [["set_skills", { add: ["Google Sheets"] }], ["reply", { message: "Added Google Sheets to your skills." }]] }];
   const c13 = seed();
-  r = await h.call("POST", `/api/resume/ai/agent/${c13}`, { tok: T, body: { text: "I know Excel and Canva and Google Sheets" } });
+  r = await call("POST", `/api/resume/ai/agent/${c13}`, { tok: T, body: { text: "I know Excel and Canva and Google Sheets" } });
   const last = calls.filter((c) => c.kind === "agent").pop();
   check("7a. flag off: the old prompt and tools, saved at once, no proposal", r.status === 200 && !last.v2 && last.tools.includes("undo_last") && r.json.data.proposal === undefined && (await skillNames(c13)).includes("Google Sheets"), JSON.stringify(r.json.data && Object.keys(r.json.data)));
-  const cf = await h.call("POST", `/api/resume/ai/agent/${c13}/confirm`, { tok: T, body: { accept: ["i1"] } });
+  const cf = await call("POST", `/api/resume/ai/agent/${c13}/confirm`, { tok: T, body: { accept: ["i1"] } });
   check("7b. flag off: the confirm route is not there (404)", cf.status === 404);
   process.env.FLAG_COACH_CHAT_V2 = "on";
 

@@ -11,7 +11,7 @@ process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || "test-only-not-a-key"
 delete process.env.OPENAI_TRANSCRIBE_MODEL;
 const h = require("../hiring-fixes/harness")(process.argv[2], { extraRoutes: [["/api/resume/ai", "./routes/resumeCoach.routes"]], models: ["Resume", "ResumeCoachSession", "AiDayUsage", "ResumeSpellCache", "University", "ProfessionalProfile"] });
 const { check, oid, user, token, fake, coll, reqS } = h;
-const call = (method, url, o = {}) => h.call(method, url, { ...o, headers: { "x-resume-client": "coach-v3, coach-v4, coach-sort", ...(o.headers || {}) } });
+const call = (method, url, o = {}) => h.call(method, url, { ...o, headers: { "x-resume-client": "coach-v3, coach-v4, coach-sort, coach-chat-v2", ...(o.headers || {}) } });
 const V = reqS("./utils/voiceScript");
 const DEVA = /[\u0900-\u097F]/;
 

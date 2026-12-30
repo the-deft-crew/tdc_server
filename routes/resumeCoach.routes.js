@@ -253,7 +253,11 @@ const agentRun = (fn) => async (req, res) => {
 };
 // coach chat v2 (flag coachChatV2 on top of coachAgent): the reply in the student's language, suggestions saved only
 // when the student taps (POST /agent/:resumeId/confirm { accept: [itemId], reject: [itemId] }). Off: as before.
-const chatV2 = (req) => on("coachChatV2", req);
+// feat/coach-v2-rollout: and only for an app that can show it (X-Resume-Client: … coach-chat-v2, utils/coachV2Client.js);
+// any other app keeps the old coach even with the flag on. strict = the resume standard on the agent's saves (v2 only).
+const { v2Client } = require("../utils/coachV2Client");
+const chatV2 = (req) => v2Client(req) && on("coachChatV2", req);
+const v2Only = (req, res, next) => (v2Client(req) ? next() : fail(res, 404, "NOT_FOUND", "not found"));
 router.get("/agent/:resumeId", ...AGENT, agentRun((req) => agent.start(req.userId, req.params.resumeId, { v2: chatV2(req) })));
 router.post("/agent/:resumeId", ...AGENT, async (req, res, next) => {
   const b = req.body || {};
@@ -261,8 +265,8 @@ router.post("/agent/:resumeId", ...AGENT, async (req, res, next) => {
   return limit(req, res, next);
 }, agentRun(async (req) => {
   const b = req.body || {};
-  if (b.choice && typeof b.choice === "object") return agent.choose(req.userId, req.params.resumeId, { id: String(b.choice.id || ""), value: String(b.choice.value || "") });
-  if (typeof b.skill === "string" && b.skill.trim()) return agent.skill(req.userId, req.params.resumeId, b.skill.slice(0, 40));
+  if (b.choice && typeof b.choice === "object") return agent.choose(req.userId, req.params.resumeId, { id: String(b.choice.id || ""), value: String(b.choice.value || "") }, { strict: chatV2(req) });
+  if (typeof b.skill === "string" && b.skill.trim()) return agent.skill(req.userId, req.params.resumeId, b.skill.slice(0, 40), { strict: chatV2(req) });
   const text = typeof b.text === "string" ? b.text.slice(0, 1500) : "";
   if (!text.trim()) throw new agent.AgentError(400, "NO_TEXT", "type or say something first.");
   const v2 = chatV2(req);
@@ -271,18 +275,18 @@ router.post("/agent/:resumeId", ...AGENT, async (req, res, next) => {
   if (!skip && !(await require("../utils/userRateLimit").agentBudget.take(String(req.userId)))) throw new agent.AgentError(429, "AGENT_DAILY_LIMIT", AGENT_DAY);
   return agent.say(req.userId, req.params.resumeId, { text, input: b.input === "voice" ? "voice" : "text", v2 });
 }));
-router.post("/agent/:resumeId/confirm", auth, gate("resumeV2", "resumeCoach", "coachAgent", "coachChatV2"), agentRun((req) => {
+router.post("/agent/:resumeId/confirm", auth, gate("resumeV2", "resumeCoach", "coachAgent", "coachChatV2"), v2Only, agentRun((req) => {
   const b = req.body || {};
   const ids = (v) => (Array.isArray(v) ? v.slice(0, 20).map((x) => String(x).slice(0, 12)) : []);
   // Batch 4: replace { itemId: "skill on the resume" } = the student picked "replace weakest" at the 15-skill cap
   const replace = b.replace && typeof b.replace === "object" && !Array.isArray(b.replace) ? Object.fromEntries(Object.entries(b.replace).slice(0, 5).filter(([, v]) => typeof v === "string").map(([k, v]) => [String(k).slice(0, 12), v.slice(0, 60)])) : {};
   return agent.confirm(req.userId, req.params.resumeId, { accept: ids(b.accept), reject: ids(b.reject), replace });
 }));
-router.post("/agent/:resumeId/undo", ...AGENT, agentRun((req) => agent.undo(req.userId, req.params.resumeId, { turn: Number(req.body && req.body.turn), force: !!(req.body && req.body.force) })));
+router.post("/agent/:resumeId/undo", ...AGENT, agentRun((req) => agent.undo(req.userId, req.params.resumeId, { turn: Number(req.body && req.body.turn), force: !!(req.body && req.body.force), strict: chatV2(req) })));
 router.post("/agent/:resumeId/edit", ...AGENT, agentRun((req) => {
   const b = req.body || {};
   if (!isId(b.entryId)) throw new agent.AgentError(400, "BAD_ID", "entryId");
-  return agent.edit(req.userId, req.params.resumeId, { field: String(b.field || ""), entryId: String(b.entryId), title: typeof b.title === "string" ? b.title : undefined, bullets: Array.isArray(b.bullets) ? b.bullets.slice(0, 6).map(String) : undefined });
+  return agent.edit(req.userId, req.params.resumeId, { field: String(b.field || ""), entryId: String(b.entryId), title: typeof b.title === "string" ? b.title : undefined, bullets: Array.isArray(b.bullets) ? b.bullets.slice(0, 6).map(String) : undefined, strict: chatV2(req) });
 }));
 
 const audio = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } }).single("audio");

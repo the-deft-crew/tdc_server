@@ -695,7 +695,9 @@ router.put('/:id', auth, rejectGuest, async (req, res) => {
     // 🎯 IMPORTANT: capture isComplete BEFORE mutating the document
     const wasCompleteBefore = !!resume.isComplete;
     // feat/resume-standard: coachChatV2 on → this save is held to the resume standard (only what it adds is judged)
-    if (resumeStandard.flagOn({ id: String(req.user._id), role: req.user.role || 'student' })) resumeStandard.enforceOn(resume, 'builder');
+    // feat/coach-v2-rollout: only from an app that shows coach chat v2 (X-Resume-Client: … coach-chat-v2); an older app's
+    // save is observed only, never refused (it has no screen for the RESUME_STANDARD answer)
+    if (require('../utils/coachV2Client').v2Client(req) && resumeStandard.flagOn({ id: String(req.user._id), role: req.user.role || 'student' })) resumeStandard.enforceOn(resume, 'builder');
 
     if (req.body.personalInfo) {
       const existingPI = resume.personalInfo ? (resume.personalInfo.toObject ? resume.personalInfo.toObject() : resume.personalInfo) : {};

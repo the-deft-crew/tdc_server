@@ -323,7 +323,10 @@ const LAUNCH_NEVER = Object.freeze(["confessionsVoting", "accountStatusEnforce",
 // opt-in role defaults: listed in ROLE_DEFAULTS (so admins get the "all students" switch) but no row = off.
 // r10: launchV2 left this list (owner: on by default for students); launchLinks stays opt-in until gettdc.pk is on Vercel.
 // feat/meta-sheet-ab: metaSheetEarlyV1 is opt-in too (off at deploy; an admin turns the student default on).
-const OPT_IN_DEFAULTS = new Set(["launchLinks", "metaSheetEarlyV1"]);
+// feat/coach-v2-rollout: the new CV Coach (coachAgent + coachChatV2) gets an "all students" switch on the portal Features
+// page; opt-in, so nothing changes until an admin turns it on (or Railway FLAG_COACH_AGENT=on / FLAG_COACH_CHAT_V2=on).
+// Coach chat v2 itself also needs an app that shows it (utils/coachV2Client.js): older apps keep the old coach.
+const OPT_IN_DEFAULTS = new Set(["launchLinks", "metaSheetEarlyV1", "coachAgent", "coachChatV2"]);
 // push defaults (owner, 15 Dec 2026): every push flag has a role switch on the portal Features page. The switch only
 // turns a role ON: switched off (a row with enabled: false, or no row) the role has no default and the Railway rules
 // decide exactly as before (FLAG_PUSH_TARGETING=roles:admin, ids lists, %). So with every switch off the behaviour is
@@ -465,7 +468,7 @@ const forcedOffCounts = () => Object.fromEntries(Object.keys(FLAGS).filter((k) =
 const EVENT_CREATOR = ["eventCreatorV1", "eventTeamV1", "eventPaidV1"];
 const STORE_CONNECT = ["storeConnectV1", "storeConnectWooPlugin"];
 const ROLE_DEFAULTS = {
-  student: ["resumeStudioV2", "careerRatings", "loyaltyV2", "careerTimeline", "careerMatching", "surplusBoxes", "launchV2", "launchLinks", "metaSheetEarlyV1", "resumeCoachV3", "resumeCoachV4", "ambassadorPopupV1", "eventPaidV1", ...PUSH_DEFAULTS.student],
+  student: ["resumeStudioV2", "careerRatings", "loyaltyV2", "careerTimeline", "careerMatching", "surplusBoxes", "launchV2", "launchLinks", "metaSheetEarlyV1", "resumeCoachV3", "resumeCoachV4", "ambassadorPopupV1", "eventPaidV1", "coachAgent", "coachChatV2", ...PUSH_DEFAULTS.student],
   brand: ["loyaltyV2", "surplusBoxes", ...EVENT_CREATOR, ...STORE_CONNECT, ...PUSH_DEFAULTS.brand],
   employee: ["careerTimeline", "careerMatching", "careerRatings", "employerFirstHireFree", ...EVENT_CREATOR],
   organizer: [...EVENT_CREATOR],
