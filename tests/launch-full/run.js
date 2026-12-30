@@ -18,6 +18,7 @@ const RESUME_FIX = ["resumeV2", "resumeCoach", "resumeSpeak", "resumeTemplatesV2
 const KEEP_OFF = ["launchLinks", "resumePublicPage", "confessionShare", "confessionsVoting", "accountStatusEnforce", "socketTokenRequired", "adminRbacEnforce", "adminSessionsV1", "referralVerifyGate",
   "admissionsV1", // feat/admissions: off until the owner turns it on (not part of the launch switch)
   "coachAgent", // feat/coach-agent: off for students (admins on by code) until the owner rolls it out (10% → all)
+  "coachChatV2", // feat/resume-standard: off for everyone until the owner grants it (admins first)
   "eventPaidV1", // Event Creator 3b: paid organizer events (the student's flag shows the dispute button), off until the owner turns it on
   "resumeCoachV3", // resume coach v3: off until the server and app branches are both merged
   "pushTargeting", // push targeting: off until the owner turns it on (not part of the launch switch)
