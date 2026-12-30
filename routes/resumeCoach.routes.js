@@ -240,7 +240,10 @@ router.post("/assist/skills", ...ASSIST, async (req, res) => {
 //   POST /agent/:resumeId/undo { turn, force? }             → that turn put back (409 CHANGED if edited since)
 //   POST /agent/:resumeId/edit { field, entryId, title?, bullets? } → the student's own edit from the changes card
 const agent = require("../services/coachAgent");
-const AGENT = [auth, gate("resumeV2", "resumeCoach", "coachAgent")];
+// feat/coach-v2-rollout: the agent only for an app that says coach-chat-v2 (admins: any app, as today); any other app
+// gets 404 here, as with the flag off, and keeps the pre-agent coach (utils/coachV2Client.js agentClient)
+const agentApp = (req, res, next) => (require("../utils/coachV2Client").agentClient(req, req.userRole || "student") ? next() : fail(res, 404, "NOT_FOUND", "not found"));
+const AGENT = [auth, gate("resumeV2", "resumeCoach", "coachAgent"), agentApp];
 const AGENT_DAY = "you've used today's coach turns. you can still edit in the builder, and the coach is back tomorrow.";
 const agentRun = (fn) => async (req, res) => {
   if (!isId(req.params.resumeId)) return fail(res, 400, "BAD_ID", "resumeId required");
@@ -275,7 +278,7 @@ router.post("/agent/:resumeId", ...AGENT, async (req, res, next) => {
   if (!skip && !(await require("../utils/userRateLimit").agentBudget.take(String(req.userId)))) throw new agent.AgentError(429, "AGENT_DAILY_LIMIT", AGENT_DAY);
   return agent.say(req.userId, req.params.resumeId, { text, input: b.input === "voice" ? "voice" : "text", v2 });
 }));
-router.post("/agent/:resumeId/confirm", auth, gate("resumeV2", "resumeCoach", "coachAgent", "coachChatV2"), v2Only, agentRun((req) => {
+router.post("/agent/:resumeId/confirm", auth, gate("resumeV2", "resumeCoach", "coachAgent", "coachChatV2"), agentApp, v2Only, agentRun((req) => {
   const b = req.body || {};
   const ids = (v) => (Array.isArray(v) ? v.slice(0, 20).map((x) => String(x).slice(0, 12)) : []);
   // Batch 4: replace { itemId: "skill on the resume" } = the student picked "replace weakest" at the 15-skill cap
