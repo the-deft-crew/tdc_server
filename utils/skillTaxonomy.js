@@ -215,6 +215,11 @@ Active Listening|soft|listening|hr,sales,support
 Conflict Resolution|soft||hr
 Empathy|soft||hr,design
 Patience|soft||support,teach
+Delegation|soft|delegating,task delegation,delegation skills|biz,hr,swe,smm
+Coordination|soft|coordinating,team coordination,coordination skills|biz,hr,smm,sales
+Working Under Pressure|soft|work under pressure,working under deadlines,pressure handling,performing under pressure,handling pressure|smm,biz,swe,design,hr,sales,support
+Verbal Communication|soft|oral communication,spoken communication,verbal skills|biz,hr,sales,support,teach
+Peer Tutoring|soft|peer teaching,tutoring classmates,peer mentoring|teach
 `;
 
 const norm = (s) => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9+#.\s-]/g, ' ').replace(/[.-](?![a-z0-9])/g, ' ').replace(/\s+/g, ' ').trim();

@@ -274,7 +274,9 @@ router.post("/agent/:resumeId", ...AGENT, async (req, res, next) => {
 router.post("/agent/:resumeId/confirm", auth, gate("resumeV2", "resumeCoach", "coachAgent", "coachChatV2"), agentRun((req) => {
   const b = req.body || {};
   const ids = (v) => (Array.isArray(v) ? v.slice(0, 20).map((x) => String(x).slice(0, 12)) : []);
-  return agent.confirm(req.userId, req.params.resumeId, { accept: ids(b.accept), reject: ids(b.reject) });
+  // Batch 4: replace { itemId: "skill on the resume" } = the student picked "replace weakest" at the 15-skill cap
+  const replace = b.replace && typeof b.replace === "object" && !Array.isArray(b.replace) ? Object.fromEntries(Object.entries(b.replace).slice(0, 5).filter(([, v]) => typeof v === "string").map(([k, v]) => [String(k).slice(0, 12), v.slice(0, 60)])) : {};
+  return agent.confirm(req.userId, req.params.resumeId, { accept: ids(b.accept), reject: ids(b.reject), replace });
 }));
 router.post("/agent/:resumeId/undo", ...AGENT, agentRun((req) => agent.undo(req.userId, req.params.resumeId, { turn: Number(req.body && req.body.turn), force: !!(req.body && req.body.force) })));
 router.post("/agent/:resumeId/edit", ...AGENT, agentRun((req) => {
