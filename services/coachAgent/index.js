@@ -183,81 +183,37 @@ async function edit(userId, resumeId, { field, entryId, title, bullets } = {}) {
 //               question from the goals (never a filled section; at most 2 follow-ups per goal; "skip" needs no AI)
 //   confirm   → the tapped items saved (the save hook enforces the standard again), the rejected ones removed;
 //               the saved ones can be undone like any agent turn
-const MAX_ITEMS = 12;
 const SAVED = { en: 'Saved to your resume ✅', roman_ur: 'Resume mein save ho gaya ✅', ur: 'ریزیومے میں محفوظ ہو گیا ✅', sd: 'ريزيومي ۾ محفوظ ٿي ويو ✅' };
 const LEFT_OUT = { en: 'Okay, left that out.', roman_ur: 'Theek hai, nahi daala.', ur: 'ٹھیک ہے، شامل نہیں کیا۔', sd: 'ٺيڪ آهي، شامل نه ڪيو.' };
-function stateOf(session) {
-  const st = session.agent.v2 && typeof session.agent.v2 === 'object' ? session.agent.v2 : {};
-  return { items: list(st.items), next: Number(st.next) || 1, skipped: list(st.skipped), topic: st.topic || null, lang: V2.LANGS.includes(st.lang) ? st.lang : 'en', formal: !!st.formal, asked: str(st.asked) };
-}
+const stateOf = (session) => require('./turnV2').stateFrom(session.agent.v2);
 const counts = (arr) => { const c = {}; for (const x of arr) c[x] = (c[x] || 0) + 1; return Object.entries(c).map(([k, v]) => `${k}:${v}`).join(',') || 'none'; };
 
 async function sayV2({ doc, session }, { text, input }) {
-  const st = stateOf(session);
   const saved = plainOf(doc);
-  const view = V2.applyItems(saved, st.items);
-  const goals = V2.goalsOf(view, st.skipped);
   const voice = input === 'voice';
-  const cleaned = require('./lang').clean(text, { voice });
-  if (!cleaned) throw new A.AgentError(400, 'NO_TEXT', 'type or say something first.');
-  let reply; let goal; let lang = st.lang; let formal = st.formal; let items = st.items; let out = null; let dropped = [];
-  if (V2.isSkip(cleaned)) {
-    // "skip" always works: no AI, the goal set aside for this chat, the next question in the student's language
-    const was = st.topic && st.topic.goal;
-    if (was && was !== 'done' && !st.skipped.includes(was)) st.skipped.push(was);
-    const g2 = V2.goalsOf(view, st.skipped);
-    goal = g2.open[0] || 'done';
-    reply = V2.nextLine(goal, lang, view, formal);
-  } else {
-    try {
-      out = await A.runTurn({ resume: view, agent: session.agent, messages: session.messages, text: cleaned, input: voice ? 'voice' : 'text', ai: ai(), v2: { goals, asked: st.asked, prior: st.lang } });
-    } catch (e) {
-      if (e instanceof A.AgentError && e.code === 'AI_UNAVAILABLE') {
-        session.agent = { ...session.agent, failures: (Number(session.agent.failures) || 0) + 1 };
-        session.markModified('agent');
-        await session.save().catch(() => {});
-        e.fallback = session.agent.failures >= 2;
-      }
-      throw e;
+  let t;
+  try {
+    t = await require('./turnV2').turnV2({ saved, state: session.agent.v2, agent: session.agent, messages: session.messages, text, input: voice ? 'voice' : 'text', ai: ai() });
+  } catch (e) {
+    if (e instanceof A.AgentError && e.code === 'AI_UNAVAILABLE') {
+      session.agent = { ...session.agent, failures: (Number(session.agent.failures) || 0) + 1 };
+      session.markModified('agent');
+      await session.save().catch(() => {});
+      e.fallback = session.agent.failures >= 2;
     }
-    lang = out.lang; formal = out.formal;
-    // chips: kept only with evidence in the student's own words that shows the skill (any language)
-    const chips = [];
-    for (const c of out.chips) { const k = V2.chipOk(c, out.originals, st.asked); if (k.ok) chips.push(k); else dropped.push(`chip_${k.why}`); }
-    let n = st.next;
-    const merged = V2.itemsOf({ saved, pending: st.items, out, chips, cards: out.changes, nextId: () => `i${n++}` });
-    st.next = n;
-    const checked = V2.checkItems(saved, merged);
-    dropped = dropped.concat(checked.dropped);
-    items = checked.items.slice(-MAX_ITEMS);
-    const after = V2.goalsOf(V2.applyItems(saved, items), st.skipped);
-    const asked = out.reply && out.reply.next_goal;
-    const valid = !!asked && (asked === 'done' ? !after.open.length : goals.open.includes(asked) || after.open.includes(asked));
-    goal = valid ? asked : (after.open[0] || 'done');
-    reply = out.replyValid && valid ? out.reply.message : null;
-    // at most 2 follow-ups on one goal: the 4th question on it moves on
-    const asks = st.topic && st.topic.goal === goal ? (Number(st.topic.asks) || 1) + 1 : 1;
-    if (asks > 3 && goal !== 'done') {
-      st.skipped.push(goal);
-      const g3 = V2.goalsOf(V2.applyItems(saved, items), st.skipped);
-      goal = g3.open[0] || 'done';
-      reply = null;
-    }
-    if (!reply) reply = V2.nextLine(goal, lang, V2.applyItems(saved, items), formal);
+    throw e;
   }
-  const asks = st.topic && st.topic.goal === goal ? (Number(st.topic.asks) || 1) + 1 : 1;
-  const newIds = new Set(items.map((x) => x.id).filter((id) => !st.items.some((y) => y.id === id)));
-  const ag = { ...session.agent, turns: (Number(session.agent.turns) || 0) + 1, failures: 0, working: out ? out.working : session.agent.working, pending: out ? out.pending || null : session.agent.pending || null };
-  ag.v2 = { items, next: st.next, skipped: st.skipped, topic: { goal, asks: Math.min(asks, 3) }, lang, formal, asked: reply };
+  const { out, items, newIds, reply, lang, goal } = t;
+  const ag = { ...session.agent, turns: (Number(session.agent.turns) || 0) + 1, failures: 0, working: out ? out.working : session.agent.working, pending: out ? out.pending || null : session.agent.pending || null, v2: t.state };
   if (out) ag.summary = C.addToSummary(ag.summary, out.changes.map((c) => c.label));
   session.agent = ag;
-  const me = { from: 'me', agent: true, text: cleaned, english: out && out.english && out.english !== cleaned ? out.english : undefined, input: voice ? 'voice' : 'text', lang, at: new Date() };
+  const me = { from: 'me', agent: true, text: t.cleaned, english: out && out.english && out.english !== t.cleaned ? out.english : undefined, input: voice ? 'voice' : 'text', lang, at: new Date() };
   const tdc = { from: 'tdc', agent: true, v2: true, text: reply, reply_language: lang, next_goal: goal, chips: items.filter((x) => x.kind === 'skill' && newIds.has(x.id)).map(V2.publicItem), suggestions: items.filter((x) => newIds.has(x.id)).map(V2.publicItem), buttons: out ? out.buttons : [], at: new Date() };
   session.messages.push(me, tdc);
   if (session.messages.length > KEEP_MESSAGES) session.messages = session.messages.slice(-KEEP_MESSAGES);
   session.markModified('messages'); session.markModified('agent');
   await session.save();
-  console.log(`[coach-agent] v2 turn items=${items.length} new=${newIds.size} dropped=${counts(dropped)} lang=${lang} calls=${(out && out.usage && out.usage.calls) || 0} model=${(out && out.model) || 'none'}`);
+  console.log(`[coach-agent] v2 turn items=${items.length} new=${newIds.size} rules=${counts(t.rules)} fallback=${t.fallback ? 1 : 0} lang=${lang} calls=${(out && out.usage && out.usage.calls) || 0} model=${(out && out.model) || 'none'}`);
   return { messages: [me, tdc], reply, reply_language: lang, next_goal: goal, chips: tdc.chips, proposal: { items: items.map(V2.publicItem) }, buttons: tdc.buttons, resume: saved, preview: V2.applyItems(saved, items), v4: scoreOf(saved), saved: false };
 }
 

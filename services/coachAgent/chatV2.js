@@ -82,32 +82,71 @@ function goalsOf(resume, skipped = []) {
 const goalOk = (goal, goals) => goal === 'done' || list(goals.open).includes(goal);
 
 // ---------- the fixed questions (skip, a broken reply, the follow-up limit) ----------
+// Casual and peer-style, like a senior student ("class mein presentation kon deta hai?", "to yehi likho na"): tum / تم /
+// تون, never aap / آپ / توهان. A formal student (formalOf) gets the polite form, with no emoji.
 const Q = {
-  target_role: { en: 'What kind of job or internship are you aiming for?', roman_ur: 'Kis tarah ki job ya internship dhoond rahe ho?', ur: 'آپ کس طرح کی جاب یا انٹرنشپ ڈھونڈ رہے ہیں؟', sd: 'توهان ڪهڙي نوڪري يا انٽرنشپ ڳولي رهيا آهيو؟' },
-  education: { en: 'Where are you studying, and which degree?', roman_ur: 'Kahan parh rahe ho, aur kaunsi degree?', ur: 'آپ کہاں پڑھ رہے ہیں، اور کون سی ڈگری؟', sd: 'توهان ڪٿي پڙهو ٿا، ۽ ڪهڙي ڊگري؟' },
-  projects: { en: 'Have you built anything, for class or on your own? 🙂', roman_ur: 'Koi project banaya hai? Class ka ya apna? 🙂', ur: 'کوئی پروجیکٹ بنایا ہے؟ کلاس کا یا اپنا؟ 🙂', sd: 'ڪو پروجيڪٽ ٺاهيو اٿو؟ ڪلاس جو يا پنهنجو؟ 🙂' },
-  experience: { en: 'Have you worked anywhere, even part-time or in a family business?', roman_ur: 'Kahin kaam kiya hai? Part-time ya ghar ke business mein bhi chalega.', ur: 'کہیں کام کیا ہے؟ پارٹ ٹائم یا گھر کے کاروبار میں بھی چلے گا۔', sd: 'ڪٿي ڪم ڪيو اٿو؟ پارٽ ٽائيم يا گهر جي ڪاروبار ۾ به هلندو.' },
-  activities: { en: 'Any society, club or event you helped run?', roman_ur: 'Kisi society, club ya event mein hissa liya?', ur: 'کسی سوسائٹی، کلب یا ایونٹ میں حصہ لیا؟', sd: 'ڪنهن سوسائٽي، ڪلب يا ايونٽ ۾ حصو ورتو؟' },
-  soft_skills: { en: 'Who usually gives the presentations in your class? 🙂', roman_ur: 'Class mein presentation kon deta hai? 🙂', ur: 'کلاس میں پریزنٹیشن کون دیتا ہے؟ 🙂', sd: 'ڪلاس ۾ پريزنٽيشن ڪير ڏيندو آهي؟ 🙂' },
-  skills: { en: 'Which apps or tools do you use, like Excel or Canva?', roman_ur: 'Kaunse apps ya tools use karte ho? Excel, Canva?', ur: 'آپ کون سے ایپس یا ٹولز استعمال کرتے ہیں؟ ایکسل، کینوا؟', sd: 'توهان ڪهڙا ايپس يا ٽولز استعمال ڪندا آهيو؟ ايڪسل، ڪينوا؟' },
-  summary: { en: 'Want me to write a short summary for the top of your resume?', roman_ur: 'Resume ke upar ek chhoti summary likh doon?', ur: 'ریزیومے کے اوپر ایک مختصر خلاصہ لکھ دوں؟', sd: 'ريزيومي جي مٿان هڪ ننڍو خلاصو لکي ڏيان؟' },
-  improve: { en: 'Tell me one more thing you did in {title}?', roman_ur: '{title} mein aur kya kiya tha?', ur: '{title} میں اور کیا کیا تھا؟', sd: '{title} ۾ ٻيو ڇا ڪيو هو؟' },
-  done: { en: 'Your resume covers the basics 👍 Anything else you want to add?', roman_ur: 'Resume ke basics ho gaye 👍 Aur kuch add karna hai?', ur: 'ریزیومے کی بنیادی چیزیں مکمل ہیں 👍 اور کچھ شامل کرنا ہے؟', sd: 'ريزيومي جون بنيادي شيون مڪمل آهن 👍 ٻيو ڪجهه شامل ڪرڻو آهي؟' },
+  target_role: {
+    en: 'What job are you going for? An internship, your first job?', roman_ur: 'Kaunsi job ka soch rahe ho? Internship ya pehli job?', ur: 'کون سی جاب کا سوچ رہے ہو؟ انٹرنشپ یا پہلی جاب؟', sd: 'ڪهڙي نوڪري جو سوچي رهيو آهين؟ انٽرنشپ يا پهرين نوڪري؟',
+    formal: { en: 'What kind of role are you applying for?', roman_ur: 'Aap kis tarah ki job ke liye apply kar rahe hain?', ur: 'آپ کس طرح کی جاب کے لیے اپلائی کر رہے ہیں؟', sd: 'توهان ڪهڙي نوڪري لاءِ اپلائي ڪري رهيا آهيو؟' },
+  },
+  education: {
+    en: 'Where are you studying? Which degree?', roman_ur: 'Kahan parh rahe ho? Kaunsi degree?', ur: 'کہاں پڑھ رہے ہو؟ کون سی ڈگری؟', sd: 'ڪٿي پڙهين ٿو؟ ڪهڙي ڊگري؟',
+    formal: { en: 'Where are you studying, and for which degree?', roman_ur: 'Aap kahan parh rahe hain, aur kaunsi degree?', ur: 'آپ کہاں پڑھ رہے ہیں، اور کون سی ڈگری؟', sd: 'توهان ڪٿي پڙهو ٿا، ۽ ڪهڙي ڊگري؟' },
+  },
+  projects: {
+    en: 'Made anything for class or just for fun? 🙂', roman_ur: 'Class ke liye ya shauq se kuch banaya hai? 🙂', ur: 'کلاس کے لیے یا شوق سے کچھ بنایا ہے؟ 🙂', sd: 'ڪلاس لاءِ يا شوق سان ڪجهه ٺاهيو اٿئي؟ 🙂',
+    formal: { en: 'Have you built anything, for a class or on your own?', roman_ur: 'Kya aap ne koi project banaya hai, class ke liye ya apna?', ur: 'کیا آپ نے کوئی پروجیکٹ بنایا ہے، کلاس کے لیے یا اپنا؟', sd: 'ڇا توهان ڪو پروجيڪٽ ٺاهيو آهي، ڪلاس لاءِ يا پنهنجو؟' },
+  },
+  experience: {
+    en: 'Ever worked anywhere? Part-time or the family shop counts too.', roman_ur: 'Kabhi kahin kaam kiya? Part-time ya ghar ki dukaan bhi chalegi.', ur: 'کبھی کہیں کام کیا؟ پارٹ ٹائم یا گھر کی دکان بھی چلے گی۔', sd: 'ڪڏهن ڪٿي ڪم ڪيو اٿئي؟ پارٽ ٽائيم يا گهر جو دڪان به هلندو.',
+    formal: { en: 'Have you worked anywhere, including part-time or a family business?', roman_ur: 'Kya aap ne kahin kaam kiya hai? Part-time ya family business bhi shamil hai.', ur: 'کیا آپ نے کہیں کام کیا ہے؟ پارٹ ٹائم یا خاندانی کاروبار بھی شامل ہے۔', sd: 'ڇا توهان ڪٿي ڪم ڪيو آهي؟ پارٽ ٽائيم يا خانداني ڪاروبار به شامل آهي.' },
+  },
+  activities: {
+    en: 'Any society, club or event you helped out with? 🎉', roman_ur: 'Kisi society, club ya event mein haath bataya? 🎉', ur: 'کسی سوسائٹی، کلب یا ایونٹ میں ہاتھ بٹایا؟ 🎉', sd: 'ڪنهن سوسائٽي، ڪلب يا ايونٽ ۾ هٿ ونڊايو؟ 🎉',
+    formal: { en: 'Have you been part of a society, club or event?', roman_ur: 'Kya aap kisi society, club ya event ka hissa rahe hain?', ur: 'کیا آپ کسی سوسائٹی، کلب یا ایونٹ کا حصہ رہے ہیں؟', sd: 'ڇا توهان ڪنهن سوسائٽي، ڪلب يا ايونٽ جو حصو رهيا آهيو؟' },
+  },
+  soft_skills: {
+    en: 'Who usually does the presentations in your class? 🙂', roman_ur: 'Class mein presentation kon deta hai? 🙂', ur: 'کلاس میں پریزنٹیشن کون دیتا ہے؟ 🙂', sd: 'ڪلاس ۾ پريزنٽيشن ڪير ڏيندو آهي؟ 🙂',
+    formal: { en: 'Who usually gives the presentations in your class?', roman_ur: 'Aap ki class mein presentations aam taur par kaun deta hai?', ur: 'آپ کی کلاس میں پریزنٹیشن عام طور پر کون دیتا ہے؟', sd: 'توهان جي ڪلاس ۾ پريزنٽيشن عام طور ڪير ڏيندو آهي؟' },
+  },
+  skills: {
+    en: 'Which apps do you actually use? Excel, Canva, anything?', roman_ur: 'Kaunse apps chalate ho? Excel, Canva, kuch bhi?', ur: 'کون سی ایپس چلاتے ہو؟ ایکسل، کینوا، کچھ بھی؟', sd: 'ڪهڙيون ايپس هلائيندو آهين؟ ايڪسل، ڪينوا، ڪجهه به؟',
+    formal: { en: 'Which apps or tools do you use, such as Excel or Canva?', roman_ur: 'Aap kaunse apps ya tools istemal karte hain, jaise Excel ya Canva?', ur: 'آپ کون سی ایپس یا ٹولز استعمال کرتے ہیں، جیسے ایکسل یا کینوا؟', sd: 'توهان ڪهڙيون ايپس يا ٽولز استعمال ڪندا آهيو، جيئن ايڪسل يا ڪينوا؟' },
+  },
+  summary: {
+    en: 'Want me to write a short intro line for the top?', roman_ur: 'Upar ke liye ek chhoti intro line likh doon?', ur: 'اوپر کے لیے ایک چھوٹی سی تعارفی لائن لکھ دوں؟', sd: 'مٿي لاءِ هڪ ننڍي تعارفي لائين لکي ڏيان؟',
+    formal: { en: 'Shall I write a short summary for the top of your resume?', roman_ur: 'Kya main aap ke resume ke liye ek mukhtasar summary likh doon?', ur: 'کیا میں آپ کے ریزیومے کے لیے ایک مختصر خلاصہ لکھ دوں؟', sd: 'ڇا مان توهان جي ريزيومي لاءِ هڪ مختصر خلاصو لکي ڏيان؟' },
+  },
+  improve: {
+    en: 'What else did you do in {title}?', roman_ur: '{title} mein aur kya kiya tha?', ur: '{title} میں اور کیا کیا تھا؟', sd: '{title} ۾ ٻيو ڇا ڪيو هئي؟',
+    formal: { en: 'What else did you do in {title}?', roman_ur: '{title} mein aap ne aur kya kiya tha?', ur: '{title} میں آپ نے اور کیا کیا تھا؟', sd: '{title} ۾ توهان ٻيو ڇا ڪيو هو؟' },
+  },
+  done: {
+    en: 'Looking good 👍 Anything else you want on it?', roman_ur: 'Resume set lag raha hai 👍 Aur kuch daalna hai?', ur: 'ریزیومے اچھا لگ رہا ہے 👍 اور کچھ ڈالنا ہے؟', sd: 'ريزيومي سٺو لڳي رهيو آهي 👍 ٻيو ڪجهه وجهڻو آهي؟',
+    formal: { en: 'Your resume covers the basics. Is there anything else you would like to add?', roman_ur: 'Aap ke resume ki buniyadi cheezein mukammal hain. Kuch aur shamil karna hai?', ur: 'آپ کے ریزیومے کی بنیادی چیزیں مکمل ہیں۔ کچھ اور شامل کرنا ہے؟', sd: 'توهان جي ريزيومي جون بنيادي شيون مڪمل آهن. ٻيو ڪجهه شامل ڪرڻو آهي؟' },
+  },
+  // the chips are there but the AI's line was replaced: offer them in the student's words
+  chips: {
+    en: 'These fit you, add them? 👇', roman_ur: 'To yehi likho na, add kar doon? 👇', ur: 'تو یہی لکھو نا، شامل کر دوں؟ 👇', sd: 'ته اهو ئي لکو نه، شامل ڪري ڇڏيان؟ 👇',
+    formal: { en: 'These skills fit what you described. Shall I add them?', roman_ur: 'Yeh skills aap ki baat se milti hain. Kya main shamil kar doon?', ur: 'یہ مہارتیں آپ کی بات سے ملتی ہیں۔ کیا میں شامل کر دوں؟', sd: 'هي صلاحيتون توهان جي ڳالهه سان ملن ٿيون. ڇا مان شامل ڪريان؟' },
+  },
 };
-const ACK = { en: 'Okay 👍', roman_ur: 'Theek hai 👍', ur: 'ٹھیک ہے 👍', sd: 'ٺيڪ آهي 👍' };
+const ACK = { en: 'Got it 👍', roman_ur: 'Sahi 👍', ur: 'ٹھیک ہے 👍', sd: 'ٺيڪ 👍', formal: { en: 'Thank you.', roman_ur: 'Shukriya.', ur: 'شکریہ۔', sd: 'مهرباني.' } };
 const noEmoji = (t) => str(String(t).replace(/(?![©®™])[\p{Extended_Pictographic}\uFE0F\u200D]/gu, ''));
+const pick = (row, l, formal) => noEmojiIf(formal, (formal && row.formal ? row.formal[l] : row[l]) || row.en);
+const noEmojiIf = (formal, t) => (formal ? noEmoji(t) : t);
 function question(goal, lang, resume, { formal } = {}) {
   const l = LANGS.includes(lang) ? lang : 'en';
-  let t;
   if (String(goal).startsWith('improve:')) {
     const [, f, id] = String(goal).split(':');
     const e = list(resume && resume[f]).find((x) => x && String(x._id) === id);
-    t = Q.improve[l].replace('{title}', (e && (M.keyOf(f, e) || M.titleOf(f, e))) || (l === 'en' ? 'it' : '…'));
-  } else t = (Q[goal] || Q.done)[l];
-  return formal ? noEmoji(t) : t;
+    return pick(Q.improve, l, formal).replace('{title}', (e && (M.keyOf(f, e) || M.titleOf(f, e))) || (l === 'en' ? 'it' : '…'));
+  }
+  return pick(Q[goal] || Q.done, l, formal);
 }
-const ack = (lang, formal) => (formal ? noEmoji(ACK[lang] || ACK.en) : ACK[lang] || ACK.en);
-// "okay" + the next question; one emoji at most (the question's own, else the okay's)
+const ack = (lang, formal) => pick(ACK, LANGS.includes(lang) ? lang : 'en', formal);
+const chipsLine = (lang, formal) => pick(Q.chips, LANGS.includes(lang) ? lang : 'en', formal);
+// "got it" + the next question; one emoji at most (the question's own, else the okay's)
 function nextLine(goal, lang, resume, formal) {
   const q = question(goal, lang, resume, { formal });
   const a = /\p{Extended_Pictographic}/u.test(q) ? noEmoji(ack(lang, formal)) : ack(lang, formal);
@@ -116,15 +155,25 @@ function nextLine(goal, lang, resume, formal) {
 
 // ---------- the reply ----------
 const EMOJI = /(?![©®™])\p{Extended_Pictographic}/gu;
-function replyOk(text, lang) {
+// the polite "you": a casual student never gets it (peer style), a formal one may
+const POLITE = { roman_ur: /\b(aap|ap ne|aapne|aapka|aapki|aapke|apka|apki|apke|janab)\b/i, ur: /(^|[\s،,.؟!])آپ(?=$|[\s،,.؟!])/, sd: /(^|[\s،,.؟!])توهان(?=$|[\s،,.؟!])/ };
+/** what's wrong with a reply, as rule names: reply_empty, reply_length, reply_emoji, reply_language, reply_tone_aap */
+function replyIssues(text, lang, { formal = false } = {}) {
   const t = String(text || '').trim();
-  if (!t || t.length > 240 || t.split('\n').filter((l) => l.trim()).length > 2) return false;
-  if ((t.match(EMOJI) || []).length > 2) return false;
+  if (!t) return ['reply_empty'];
+  const why = [];
+  if (t.length > 240 || t.split('\n').filter((l) => l.trim()).length > 2) why.push('reply_length');
+  if ((t.match(EMOJI) || []).length > (formal ? 0 : 2)) why.push('reply_emoji');
   const latin = t.replace(EMOJI, '').replace(/[0-9\s.,!?;:'"()؟،۔-]/g, '');
-  if (lang === 'ur' || lang === 'sd') return ARABIC.test(t) && !DEVANAGARI.test(t);
-  if (lang === 'roman_ur') return !ARABIC.test(t) && !DEVANAGARI.test(t) && /[a-z]/i.test(latin);
-  return !ARABIC.test(t) && !DEVANAGARI.test(t) && !E.romanUrdu(t);
+  let langOk;
+  if (lang === 'ur' || lang === 'sd') langOk = ARABIC.test(t) && !DEVANAGARI.test(t);
+  else if (lang === 'roman_ur') langOk = !ARABIC.test(t) && !DEVANAGARI.test(t) && /[a-z]/i.test(latin);
+  else langOk = !ARABIC.test(t) && !DEVANAGARI.test(t) && !E.romanUrdu(t);
+  if (!langOk) why.push('reply_language');
+  if (!formal && POLITE[lang] && POLITE[lang].test(t)) why.push('reply_tone_aap');
+  return why;
 }
+const replyOk = (text, lang, opts) => replyIssues(text, lang, opts).length === 0;
 
 // ---------- skill chips: evidence in the student's own words, any language ----------
 // what shows a skill, in English, Roman Urdu, Urdu and Sindhi (the student's words, or the question they answered)
@@ -286,4 +335,4 @@ function confirmItems(saved, items, acceptIds, turn) {
 const touchedOf = (items) => [...new Set(list(items).map((x) => (x.kind === 'entry' ? x.field : x.kind === 'skill' ? 'skills' : x.path.split('.')[0])))];
 const publicItem = (x) => ({ id: x.id, kind: x.kind, label: x.label, section: x.kind === 'skill' ? 'skills' : x.field ? require('./tools').SECTION_OF[x.field] : x.path, evidence: x.evidence || undefined, suggestion: x.suggestion || undefined });
 
-module.exports = { detectLanguage, formalOf, isSkip, goalsOf, goalOk, question, ack, nextLine, replyOk, chipOk, saidBy, applyItems, itemsOf, checkItems, confirmItems, touchedOf, publicItem, SHOWS, LANGS };
+module.exports = { detectLanguage, formalOf, isSkip, goalsOf, goalOk, question, ack, nextLine, chipsLine, replyOk, replyIssues, Q, chipOk, saidBy, applyItems, itemsOf, checkItems, confirmItems, touchedOf, publicItem, SHOWS, LANGS };
