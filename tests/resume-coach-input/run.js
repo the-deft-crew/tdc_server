@@ -58,11 +58,12 @@ reqS("./services/resumeCoach")._setClient({
 const P = oid();
 fake.seed(coll("User"), [user(P, "student", "Hamza Example", { phone: "0300 0000000", city: "Karachi" })]);
 const T = token(P, "student");
-const upload = (fields, bytes = 300) => {
+const PA = oid(); fake.seed(coll("User"), [user(PA, "admin", "Admin Example")]); const TA = token(PA, "admin"); // feat/coach-limits
+const upload = (fields, bytes = 300, tok = T) => {
   const b = "----tdc" + Math.random().toString(16).slice(2);
   const parts = Object.entries(fields).map(([k, v]) => Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`));
   const raw = Buffer.concat([...parts, Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="audio"; filename="answer.m4a"\r\nContent-Type: audio/m4a\r\n\r\n`), Buffer.alloc(bytes, 7), Buffer.from(`\r\n--${b}--\r\n`)]);
-  return call("POST", "/api/resume/ai/transcribe", { tok: T, raw, headers: { "content-type": `multipart/form-data; boundary=${b}` } });
+  return call("POST", "/api/resume/ai/transcribe", { tok, raw, headers: { "content-type": `multipart/form-data; boundary=${b}` } });
 };
 
 // logs: everything written while the voice route runs
@@ -109,19 +110,22 @@ const keepLogs = () => { const was = {}; for (const k of ["log", "warn", "error"
   r = await upload({ seconds: 75, lang: "ur" });
   check("over 60 s → 413", r.status === 413);
 
-  console.log("-- 3. voice has its own daily cap");
+  console.log("-- 3. voice: no daily cap for students (feat/coach-limits); admins keep theirs");
   const Usage = reqS("./models/AiDayUsage");
   const day = reqS("./utils/userRateLimit").karachiDay();
   const usedVoice = async () => ((await Usage.findOne({ user: String(P), kind: "transcribe", day }).lean()) || {}).n || 0;
   const usedAssist = async () => ((await Usage.findOne({ user: String(P), kind: "assist", day }).lean()) || {}).n || 0;
   const n0 = await usedVoice();
-  check(`each voice answer counts once in Mongo (kind "transcribe": ${n0} so far)`, n0 === 7, n0);
-  process.env.RATE_LIMIT_TRANSCRIBE_DAY_MAX = String(n0 + 1);
+  check(`a student's voice answers are not on the old daily count (kind "transcribe": ${n0})`, n0 === 0, n0);
+  process.env.RATE_LIMIT_TRANSCRIBE_DAY_MAX = "1";
   heard = "one more";
-  r = await upload({ seconds: 4, lang: "en" });
-  check("under the cap: allowed", r.status === 200 && r.json.data.text === "one more");
-  r = await upload({ seconds: 4, lang: "en" });
-  check("over the cap → 429 VOICE_DAILY_LIMIT, a friendly line (type instead)", r.status === 429 && r.json.code === "VOICE_DAILY_LIMIT" && /still type/.test(r.json.message), JSON.stringify(r.json));
+  let ok3 = 0;
+  for (let i = 0; i < 3; i++) { r = await upload({ seconds: 4, lang: "en" }); if (r.status === 200 && r.json.data.text === "one more") ok3++; }
+  check("a student with the old cap at 1: 3 more voice answers all go through (no visible daily cap)", ok3 === 3, String(ok3));
+  r = await upload({ seconds: 4, lang: "en" }, 300, TA);
+  check("an admin: under the cap, allowed", r.status === 200 && r.json.data.text === "one more", JSON.stringify(r.json));
+  r = await upload({ seconds: 4, lang: "en" }, 300, TA);
+  check("…over the admin's cap → 429 VOICE_DAILY_LIMIT, as before", r.status === 429 && r.json.code === "VOICE_DAILY_LIMIT" && /still type/.test(r.json.message), JSON.stringify(r.json));
   check("…the AI writing help's daily count is untouched (voice never uses it)", (await usedAssist()) === 0);
   process.env.RATE_LIMIT_TRANSCRIBE_DAY_MAX = "40";
 

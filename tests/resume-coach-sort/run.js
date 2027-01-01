@@ -11,6 +11,8 @@
 //   7. skills: 10+ options, no duplicates, from the profile, the web kit, the fallback without AI, "more"
 //   node tests/resume-coach-sort/run.js [serverDir]
 process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || "test-only-not-a-key";
+// feat/coach-limits: these scripted chats send far more than a student types in a minute; the guard has its own suite.
+process.env.COACH_RATE_PER_MIN = process.env.COACH_RATE_PER_MIN || "1000";
 delete process.env.OPENAI_MODEL_COACH;
 delete process.env.OPENAI_MODEL;
 const h = require("../hiring-fixes/harness")(process.argv[2], { extraRoutes: [["/api/resume/ai", "./routes/resumeCoach.routes"]], models: ["Resume", "ResumeCoachSession", "AiDayUsage", "ResumeSpellCache", "University", "ProfessionalProfile"] });

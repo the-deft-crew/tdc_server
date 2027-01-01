@@ -17,6 +17,7 @@
 //   node tests/coach-agent/run.js [serverDir]
 process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || "test-only-not-a-key";
 for (const k of ["OPENAI_MODEL_COACH_AGENT", "OPENAI_MODEL_COACH_AGENT_STRONG", "COACH_AGENT_TIMEOUT_MS", "FLAG_COACH_AGENT"]) delete process.env[k];
+process.env.COACH_RATE_PER_MIN = "1000"; // feat/coach-limits: many turns in a minute here; the guard: tests/coach-limits
 process.env.RATE_LIMIT_COACH_AGENT_DAY_MAX = "200";
 const fs = require("fs");
 const path = require("path");
@@ -345,7 +346,11 @@ const lines = (e) => (e.bullets && e.bullets.length ? e.bullets : e.achievements
   script = [{ when: /hello/, all: [["reply", { message: "Hi! Tell me about a project." }]] }];
   r = await say(sid, "hello", { tok: T2 });
   const r2 = await say(sid, "hello again", { tok: T2 });
-  check("the daily cap → 429 AGENT_DAILY_LIMIT with the builder message", r.status === 200 && r2.status === 429 && r2.json.code === "AGENT_DAILY_LIMIT");
+  check("feat/coach-limits: a student has no turn cap (the old cap at 1: both turns answer)", r.status === 200 && r2.status === 200, `${r.status} ${r2.status}`);
+  const aid = seed({}, A);
+  const a1 = await say(aid, "hello", { tok: TA });
+  const a2 = await say(aid, "hello again", { tok: TA });
+  check("…an admin keeps it: the daily cap → 429 AGENT_DAILY_LIMIT with the builder message", a1.status === 200 && a2.status === 429 && a2.json.code === "AGENT_DAILY_LIMIT", `${a1.status} ${a2.status}`);
   r = await tap(sid, { id: "x", value: "y" }, T2);
   check("…taps aren't counted (409 for a stale choice, not 429)", r.status === 409);
   process.env.RATE_LIMIT_COACH_AGENT_DAY_MAX = "200";

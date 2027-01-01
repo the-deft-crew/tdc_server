@@ -10,13 +10,14 @@ process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || "test-only-not-a-key"
 const h = require("../hiring-fixes/harness")(process.argv[2], { extraRoutes: [["/api/resume", "./routes/resume.routes"]], models: ["Resume", "ResumeCreationLock"] });
 const { call, check, oid, user, token, fake, coll, rows, reqS, same } = h;
 
-const S = oid(); const K = oid(); const L = oid();
+const S = oid(); const K = oid(); const L = oid(); const A = oid();
 fake.seed(coll("User"), [
   user(S, "student", "Sana Malik", { location: "Karachi, Pakistan", headline: "" }),
   user(K, "student", "Kamran Ali", { location: "Lahore", headline: "" }),
   user(L, "student", "Limit Tester"),
+  user(A, "admin", "Admin Example"),
 ]);
-const T = { S: token(S, "student"), K: token(K, "student"), L: token(L, "student") };
+const T = { S: token(S, "student"), K: token(K, "student"), L: token(L, "student"), A: token(A, "admin") };
 
 const sent = [];
 let replyText = "";
@@ -77,12 +78,16 @@ reqS("./services/resumeAi")._setClient({ chat: { completions: { create: async (r
   console.log("-- per-user limit");
   process.env.RATE_LIMIT_RESUME_AI_MAX = "2";
   replyText = "ok.";
-  const a = await call("POST", "/api/resume/enhance-text", { tok: T.L, body: { text: "one" } });
-  const b = await call("POST", "/api/resume/suggest-skills", { tok: T.L, body: { currentSkills: ["x"] } });
-  const c = await call("POST", "/api/resume/enhance-text", { tok: T.L, body: { text: "three" } });
-  check("resume_ai: shared between the two helpers, 429 over the limit", a.status === 200 && b.status === 200 && c.status === 429, `${a.status} ${b.status} ${c.status}`);
+  // feat/coach-limits: the hourly resume_ai cap is for admins now; students get only the hidden guard (tests/coach-limits).
+  const a = await call("POST", "/api/resume/enhance-text", { tok: T.A, body: { text: "one" } });
+  const b = await call("POST", "/api/resume/suggest-skills", { tok: T.A, body: { currentSkills: ["x"] } });
+  const c = await call("POST", "/api/resume/enhance-text", { tok: T.A, body: { text: "three" } });
+  check("resume_ai (admins): shared between the two helpers, 429 over the limit", a.status === 200 && b.status === 200 && c.status === 429, `${a.status} ${b.status} ${c.status}`);
+  const s3 = [];
+  for (const text of ["one", "two", "three"]) s3.push((await call("POST", "/api/resume/enhance-text", { tok: T.L, body: { text } })).status);
+  check("…students: no visible hourly cap (3 calls over a cap of 2 all answer)", s3.join() === "200,200,200", s3.join());
   const d = await call("POST", "/api/resume/enhance-text", { tok: T.K, body: { text: "another student" } });
-  check("…per student", d.status === 200);
+  check("…per user", d.status === 200);
   delete process.env.RATE_LIMIT_RESUME_AI_MAX;
   const { LIMITS } = (() => { try { return { LIMITS: require("fs").readFileSync(require("path").join(h.SERVER, "utils", "userRateLimit.js"), "utf8") }; } catch { return { LIMITS: "" }; } })();
   check("the default is generous (120 an hour)", /resume_ai: \{ max: 120, windowMin: 60 \}/.test(LIMITS));

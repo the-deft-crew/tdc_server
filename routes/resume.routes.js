@@ -63,7 +63,8 @@ function cleanLayout(l) {
 }
 const strengthOn = (req) => flagEnabled('resumeV2', { id: String(req.userId || (req.user && req.user._id) || ''), role: req.userRole || (req.user && req.user.role) || 'student' });
 const { perUser } = require('../utils/userRateLimit');
-const resumeAiLimit = perUser('resume_ai'); // one count for both AI helpers (P3 #7)
+// one count for both AI helpers (P3 #7); feat/coach-limits: students get the hidden abuse guard instead (utils/coachLimits.js)
+const resumeAiLimit = require('../utils/coachLimits').adminOr(perUser('resume_ai'), 'text');
 const axios = require('axios');
 const { importResume } = require('../services/resumeImport');
 // fix/health-server (#5): no OpenAI client here any more (it was never used, and building it without OPENAI_API_KEY
