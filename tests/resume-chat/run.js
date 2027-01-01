@@ -13,6 +13,8 @@
 //   speak mode: no fixed language
 //   node tests/resume-chat/run.js [serverDir]
 process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || "test-only-not-a-key";
+// feat/coach-limits: these scripted chats send far more than a student types in a minute; the guard has its own suite.
+process.env.COACH_RATE_PER_MIN = process.env.COACH_RATE_PER_MIN || "1000";
 const h = require("../hiring-fixes/harness")(process.argv[2], { extraRoutes: [["/api/resume/ai", "./routes/resumeCoach.routes"]], models: ["Resume", "ResumeCoachSession"] });
 const { call, check, oid, user, token, fake, coll, reqS } = h;
 

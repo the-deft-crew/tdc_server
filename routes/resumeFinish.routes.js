@@ -9,7 +9,6 @@
 //   POST /:id/cover-letter, POST /:id/linkedin (r7, P3-9) → services/resumeWriter.js   flag resumeWriter, limit resume_ai
 const express = require("express");
 const auth = require("../middleware/auth.middleware");
-const { perUser } = require("../utils/userRateLimit");
 const { isEnabled } = require("../config/featureFlags");
 
 const router = require("../middleware/objectIdParams")(express.Router());
@@ -100,7 +99,9 @@ router.get("/template-outcomes", auth, gate("resumeV2", "resumeOutcomeStats"), h
 }));
 
 // ---------- P3-7 feedback ----------
-router.post("/:id/feedback", auth, gate("resumeV2", "resumeFeedback"), perUser("resume_ai"), handle(async (req, res) => {
+// feat/coach-limits: students: the hidden abuse guard (utils/coachLimits.js); admins: the hourly resume_ai, as before
+const aiLimit = require("../utils/coachLimits").coachGuard("text"); // feat/coach-limits: the hidden guard only
+router.post("/:id/feedback", auth, gate("resumeV2", "resumeFeedback"), aiLimit, handle(async (req, res) => {
   const resume = await ownResume(req);
   if (!resume) return fail(res, 404, "NOT_FOUND", "resume not found");
   ok(res, await require("../services/resumeFeedback").feedback(resume, { userId: req.userId }));
@@ -116,13 +117,13 @@ const writerFail = (res, e) => {
   if (e instanceof WriterError) return fail(res, e.status, e.code, e.message);
   throw e;
 };
-router.post("/:id/cover-letter", auth, gate("resumeV2", "resumeWriter"), perUser("resume_ai"), handle(async (req, res) => {
+router.post("/:id/cover-letter", auth, gate("resumeV2", "resumeWriter"), aiLimit, handle(async (req, res) => {
   const resume = await ownResume(req);
   if (!resume) return fail(res, 404, "NOT_FOUND", "resume not found");
   const b = req.body || {};
   try { ok(res, await require("../services/resumeWriter").coverLetter(resume, { jobTitle: b.jobTitle, company: b.company, jobDescription: b.jobDescription })); } catch (e) { writerFail(res, e); }
 }));
-router.post("/:id/linkedin", auth, gate("resumeV2", "resumeWriter"), perUser("resume_ai"), handle(async (req, res) => {
+router.post("/:id/linkedin", auth, gate("resumeV2", "resumeWriter"), aiLimit, handle(async (req, res) => {
   const resume = await ownResume(req);
   if (!resume) return fail(res, 404, "NOT_FOUND", "resume not found");
   try { ok(res, await require("../services/resumeWriter").linkedin(resume)); } catch (e) { writerFail(res, e); }
