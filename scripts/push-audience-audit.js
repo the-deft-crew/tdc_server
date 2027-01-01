@@ -15,7 +15,9 @@
 //   "singleton" and never shown; a value that looks like an e-mail or a phone number is never shown)
 // Prints counts and university names only: never a name, e-mail, phone, token, user id, nor the database address.
 //   railway run node -r ./scripts/preload-dns.js scripts/push-audience-audit.js
-// Needs MONGO_URI (it refuses to run without it).
+// Needs the database variable: MONGO_URI (or MONGODB_URI / MONGO_URL, Railway's MongoDB name). Railway's injected
+// variables always win over a local .env (fix/push-audit-diagnosis: dotenv never overrides). A failure prints a safe
+// diagnosis (scripts/lib/scriptDb.js): the error name, code, a short reason and the variable NAME used; never its value.
 const mongoose = require("mongoose");
 
 const ORDER = (o, keys) => keys.filter((k) => o[k]).map((k) => [k, o[k]]).concat(Object.entries(o).filter(([k]) => !keys.includes(k)).sort((a, b) => b[1] - a[1]));
@@ -92,18 +94,33 @@ function format(r) {
   return lines.join("\n");
 }
 
-async function main() {
-  require("dotenv").config();
-  if (!process.env.MONGO_URI) { console.error("Refusing to run: MONGO_URI is not set."); process.exit(1); }
-  await mongoose.connect(process.env.MONGO_URI);
-  try {
-    const { audit } = require("../services/push/audienceData");
-    console.log(format(await audit()));
-  } finally {
-    await mongoose.disconnect();
+const db = require("./lib/scriptDb");
+
+// → the exit code. The pieces are swappable for tests (tests/push-audit-diagnosis).
+async function main({ env = process.env, connect = (uri) => mongoose.connect(uri), run, log = console.log, logError = console.error, envPath } = {}) {
+  const used = db.loadEnv({ env, path: envPath });
+  const ctx = { envName: used.name, envSource: used.source };
+  if (!used.name) {
+    logError(db.diagnose({ name: "ConfigError", missingEnv: true }, { stage: "start", ...ctx }).join("\n"));
+    return 1;
   }
-  process.exit(0);
+  try {
+    await connect(env[used.name]);
+  } catch (e) {
+    logError(db.diagnose(e, { stage: "connect", ...ctx }).join("\n"));
+    return 1;
+  }
+  try {
+    const audit = run || require("../services/push/audienceData").audit;
+    log(format(await audit()));
+    return 0;
+  } catch (e) {
+    logError(db.diagnose(e, { stage: "audit", ...ctx }).join("\n"));
+    return 1;
+  } finally {
+    await mongoose.disconnect().catch(() => {});
+  }
 }
 
-if (require.main === module) main().catch((e) => { console.error(`failed: ${e?.name || "Error"}`); process.exit(1); });
-module.exports = { format };
+if (require.main === module) main().then((code) => process.exit(code), (e) => { console.error(db.diagnose(e, { stage: "start" }).join("\n")); process.exit(1); });
+module.exports = { format, main };
