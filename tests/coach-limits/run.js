@@ -1,5 +1,5 @@
 // feat/coach-limits (owner, 1 Jan): the resume coach has no visible daily limit for students; a hidden abuse guard
-// stays (utils/coachLimits.js), and admins keep today's limits.
+// stays (utils/coachLimits.js). Admins get the same rules (owner, 1 Jan: no old hourly / daily caps for anyone).
 //   1. the settings: defaults (30 a minute, 500 a day safety cap, no daily limit) and how env values are read
 //   2. no visible limit: a student goes far past the old caps (text 30 / voice 40 a day) and is never stopped
 //   3. the abuse guard: over COACH_RATE_PER_MIN → 429 SLOW_DOWN, text and voice counted together, Retry-After
@@ -7,7 +7,8 @@
 //   5. env overrides: COACH_DAILY_LIMIT / COACH_VOICE_DAILY_LIMIT set → the same friendly answer (never "daily limit"),
 //      each for its own kind only
 //   6. the friendly message in the student's language (en / roman_ur / ur / sd): the app's hint, else what they wrote
-//   7. admins unchanged: no guard; their old limits (the hourly resume_ai, the daily budgets) still apply
+//   7. admins: the same rules as students (the guard, the friendly line); the old caps (hourly resume_ai, the daily
+//      budgets) apply to nobody
 //   8. a count that can't be read lets the call through; logs name no user and no text
 // Fake model only (no network), the harness's in-memory models (no database).
 //   node tests/coach-limits/run.js [serverDir]
@@ -117,24 +118,26 @@ const many = async (n, fn) => { const out = []; for (let i = 0; i < n; i++) out.
   check("on the wire: the message in the language they wrote in, and all four for the app", slowed(u2) && u2.json.message === CL.SLOW_DOWN.ur && JSON.stringify(u2.json.messages) === JSON.stringify(CL.SLOW_DOWN), u2.text.slice(0, 200));
   delete process.env.COACH_RATE_PER_MIN;
 
-  console.log("-- 7. admins unchanged");
-  process.env.COACH_RATE_PER_MIN = "2"; process.env.COACH_SAFETY_DAY_MAX = "2"; process.env.COACH_DAILY_LIMIT = "1";
+  console.log("-- 7. admins: the same rules as students");
+  process.env.COACH_RATE_PER_MIN = "2";
   const admin = person("Admin Example", "admin");
-  const f = await many(8, () => text(admin));
-  check("an admin: no guard (8 calls with the guard at 2 a minute / 2 a day / 1): none stopped", f.every((r) => r.status === 400), f.map((r) => r.status).join(","));
-  for (const k of ["COACH_RATE_PER_MIN", "COACH_SAFETY_DAY_MAX", "COACH_DAILY_LIMIT"]) delete process.env[k];
-  process.env.RATE_LIMIT_TRANSCRIBE_DAY_MAX = "1";
-  const g1 = await voice(admin); const g2 = await voice(admin);
-  check("…their old daily voice cap still applies (429 VOICE_DAILY_LIMIT, as before)", g1.status === 200 && g2.status === 429 && g2.json.code === "VOICE_DAILY_LIMIT", `${g1.status} ${g2.status}`);
-  check("…a student with that old cap at 1: not affected", (await voice(person("Student Example"))).status === 200);
-  delete process.env.RATE_LIMIT_TRANSCRIBE_DAY_MAX;
-  process.env.RATE_LIMIT_RESUME_AI_MAX = "3";
+  const f = await many(3, () => text(admin));
+  check("an admin: the same per-minute guard (at 2: the 3rd → 429 SLOW_DOWN, the friendly line)", f[0].status === 400 && f[1].status === 400 && f[2].status === 429 && f[2].json.code === "SLOW_DOWN" && !/daily|limit|tomorrow|today/i.test(f[2].json.message), f.map((r) => r.status).join(","));
+  delete process.env.COACH_RATE_PER_MIN;
+  process.env.COACH_SAFETY_DAY_MAX = "2";
+  const adminS = person("Admin Safety", "admin");
+  const fs2 = await many(3, () => voice(adminS));
+  check("…the same hidden safety cap (at 2: the 3rd → 429 SLOW_DOWN)", fs2[0].status === 200 && fs2[1].status === 200 && fs2[2].status === 429 && fs2[2].json.code === "SLOW_DOWN", fs2.map((r) => r.status).join(","));
+  delete process.env.COACH_SAFETY_DAY_MAX;
+  process.env.RATE_LIMIT_TRANSCRIBE_DAY_MAX = "1"; process.env.RATE_LIMIT_RESUME_AI_MAX = "3";
   const admin2 = person("Admin Two", "admin");
-  const k = await many(4, () => text(admin2));
-  check("…and their old hourly resume_ai limit (RATE_LIMIT_RESUME_AI_MAX=3: the 4th → 429 RATE_LIMITED)", k.slice(0, 3).every((r) => r.status === 400) && k[3].status === 429 && k[3].json.error && k[3].json.error.code === "RATE_LIMITED", k.map((r) => r.status).join(","));
-  const stu = person("Many Example");
-  check("…a student never hits that hourly limit (the guard instead)", (await many(6, () => text(stu))).every((r) => r.status === 400));
-  delete process.env.RATE_LIMIT_RESUME_AI_MAX;
+  const g = await many(3, () => voice(admin2));
+  check("…no old daily voice cap (RATE_LIMIT_TRANSCRIBE_DAY_MAX=1: 3 voice answers go through)", g.every((r) => r.status === 200), g.map((r) => r.status).join(","));
+  CL._resetMinute(admin2.id);
+  const k = await many(6, () => text(admin2));
+  check("…no old hourly resume_ai limit (RATE_LIMIT_RESUME_AI_MAX=3: 6 calls, none stopped)", k.every((r) => r.status === 400), k.map((r) => r.status).join(","));
+  delete process.env.RATE_LIMIT_TRANSCRIBE_DAY_MAX; delete process.env.RATE_LIMIT_RESUME_AI_MAX;
+  check("the admin-only helpers are gone (forAdmin, adminOr)", !("forAdmin" in CL) && !("adminOr" in CL));
 
   console.log("-- 8. the database down, the logs");
   process.env.COACH_SAFETY_DAY_MAX = "1";

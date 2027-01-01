@@ -49,7 +49,7 @@ fake.seed(coll("Resume"), [
   { _id: R3, user: P3, personalInfo: { firstName: "Hina", lastName: "Third" }, settings: { track: "fresher" }, education: [], projects: [], skills: [] },
 ]);
 const T = token(P, "student"); const T2 = token(P2, "student"); const T3 = token(P3, "student");
-const PA = oid(); fake.seed(coll("User"), [user(PA, "admin", "Admin Example")]); const TA = token(PA, "admin"); // feat/coach-limits: admins keep the daily cap
+const PA = oid(); fake.seed(coll("User"), [user(PA, "admin", "Admin Example")]); const TA = token(PA, "admin"); // feat/coach-limits: admins get the same rules
 
 // capture every log line while the assist runs
 const logs = [];
@@ -135,18 +135,17 @@ const isSkills = (req) => /Suggest 10 skills/.test(req.messages[0].content);
   check("no key: 503 with the same friendly message", r.status === 503 && r.json.code === "AI_UNAVAILABLE");
   process.env.OPENAI_API_KEY = key;
 
-  console.log("-- the daily limit: none for students (feat/coach-limits), admins as before");
+  console.log("-- the daily limit: none for anyone (feat/coach-limits), admins included");
   check("students: the old daily count is not used at all (the hidden guard counts instead)", (await reqS("./utils/userRateLimit").assistBudget.used(String(P))) === 0);
-  check("the admins' default is still 30 a day", reqS("./utils/userRateLimit").assistBudget.max() === 30);
   process.env.RATE_LIMIT_RESUME_ASSIST_DAY_MAX = "1";
   script = (req) => (isBullets(req) ? { options: ["Served customers at the cafe counter every shift", "Handled cash at the cafe counter each shift", "Took orders and served customers at the cafe"] } : {});
   let ok3 = 0;
   for (let i = 0; i < 3; i++) { r = await call("POST", "/api/resume/ai/assist/bullets", { tok: T, body: { notes: NOTES } }); if (r.status === 200) ok3++; }
   check("a student with the old cap at 1: 3 more calls all answer (no visible daily limit)", ok3 === 3, String(ok3));
-  r = await call("POST", "/api/resume/ai/assist/bullets", { tok: TA, body: { notes: NOTES } });
-  check("an admin: the first call is allowed", r.status === 200, r.text.slice(0, 120));
-  r = await call("POST", "/api/resume/ai/assist/bullets", { tok: TA, body: { notes: NOTES } });
-  check("…over the admin's day: 429 AI_DAILY_LIMIT, as before", r.status === 429 && r.json.code === "AI_DAILY_LIMIT" && /tomorrow/.test(r.json.message), r.text);
+  let okA = 0;
+  for (let i = 0; i < 3; i++) { r = await call("POST", "/api/resume/ai/assist/bullets", { tok: TA, body: { notes: NOTES } }); if (r.status === 200) okA++; }
+  check("an admin, same rules: 3 calls over the old cap of 1 all answer", okA === 3, String(okA));
+  check("…and the old daily count is not used for admins either", (await reqS("./utils/userRateLimit").assistBudget.used(String(PA))) === 0);
   delete process.env.RATE_LIMIT_RESUME_ASSIST_DAY_MAX;
 
   console.log("-- the flag");

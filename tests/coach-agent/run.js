@@ -350,7 +350,7 @@ const lines = (e) => (e.bullets && e.bullets.length ? e.bullets : e.achievements
   const aid = seed({}, A);
   const a1 = await say(aid, "hello", { tok: TA });
   const a2 = await say(aid, "hello again", { tok: TA });
-  check("…an admin keeps it: the daily cap → 429 AGENT_DAILY_LIMIT with the builder message", a1.status === 200 && a2.status === 429 && a2.json.code === "AGENT_DAILY_LIMIT", `${a1.status} ${a2.status}`);
+  check("…an admin, same rules: no turn cap either (both turns answer)", a1.status === 200 && a2.status === 200, `${a1.status} ${a2.status}`);
   r = await tap(sid, { id: "x", value: "y" }, T2);
   check("…taps aren't counted (409 for a stale choice, not 429)", r.status === 409);
   process.env.RATE_LIMIT_COACH_AGENT_DAY_MAX = "200";

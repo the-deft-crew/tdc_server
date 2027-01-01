@@ -78,11 +78,11 @@ reqS("./services/resumeAi")._setClient({ chat: { completions: { create: async (r
   console.log("-- per-user limit");
   process.env.RATE_LIMIT_RESUME_AI_MAX = "2";
   replyText = "ok.";
-  // feat/coach-limits: the hourly resume_ai cap is for admins now; students get only the hidden guard (tests/coach-limits).
+  // feat/coach-limits: the hourly resume_ai cap no longer applies here, for any role; only the hidden guard (tests/coach-limits).
   const a = await call("POST", "/api/resume/enhance-text", { tok: T.A, body: { text: "one" } });
   const b = await call("POST", "/api/resume/suggest-skills", { tok: T.A, body: { currentSkills: ["x"] } });
   const c = await call("POST", "/api/resume/enhance-text", { tok: T.A, body: { text: "three" } });
-  check("resume_ai (admins): shared between the two helpers, 429 over the limit", a.status === 200 && b.status === 200 && c.status === 429, `${a.status} ${b.status} ${c.status}`);
+  check("admins, same rules: no hourly cap on the two helpers (3 calls over a cap of 2 all answer)", a.status === 200 && b.status === 200 && c.status === 200, `${a.status} ${b.status} ${c.status}`);
   const s3 = [];
   for (const text of ["one", "two", "three"]) s3.push((await call("POST", "/api/resume/enhance-text", { tok: T.L, body: { text } })).status);
   check("…students: no visible hourly cap (3 calls over a cap of 2 all answer)", s3.join() === "200,200,200", s3.join());

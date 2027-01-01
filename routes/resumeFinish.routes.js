@@ -9,7 +9,6 @@
 //   POST /:id/cover-letter, POST /:id/linkedin (r7, P3-9) → services/resumeWriter.js   flag resumeWriter, limit resume_ai
 const express = require("express");
 const auth = require("../middleware/auth.middleware");
-const { perUser } = require("../utils/userRateLimit");
 const { isEnabled } = require("../config/featureFlags");
 
 const router = require("../middleware/objectIdParams")(express.Router());
@@ -101,7 +100,7 @@ router.get("/template-outcomes", auth, gate("resumeV2", "resumeOutcomeStats"), h
 
 // ---------- P3-7 feedback ----------
 // feat/coach-limits: students: the hidden abuse guard (utils/coachLimits.js); admins: the hourly resume_ai, as before
-const aiLimit = require("../utils/coachLimits").adminOr(perUser("resume_ai"), "text");
+const aiLimit = require("../utils/coachLimits").coachGuard("text"); // feat/coach-limits: the hidden guard only
 router.post("/:id/feedback", auth, gate("resumeV2", "resumeFeedback"), aiLimit, handle(async (req, res) => {
   const resume = await ownResume(req);
   if (!resume) return fail(res, 404, "NOT_FOUND", "resume not found");

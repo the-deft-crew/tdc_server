@@ -1,5 +1,5 @@
 // utils/coachLimits.js — feat/coach-limits (owner, 1 Jan): the resume coach and its AI helpers have no visible daily cap
-// for students; a hidden abuse guard stays for everyone who isn't an admin (admins keep today's limits, unchanged).
+// for anyone (students and admins alike); only a hidden abuse guard stays, the same for every role.
 //
 //   coachGuard("text" | "voice")   middleware, after the route's sign-in and flag checks:
 //     1. per minute, per user (this server's memory): COACH_RATE_PER_MIN (default 30) AI calls a minute, text and voice
@@ -13,8 +13,6 @@
 //     "daily limit"): { code: "SLOW_DOWN", message, messages: { en, roman_ur, ur, sd }, lang, retryAfterSeconds }
 //     A count that can't be read lets the call through (logged by error name only): the guard never blocks a student
 //     because the database is slow.
-//   adminOr(adminLimit, kind)        admins: their old limiter (e.g. perUser("resume_ai")); everyone else: coachGuard(kind)
-//   forAdmin(req)                    true for an admin (the routes keep today's daily budgets for admins only)
 //   The values are read on every request (a Railway variable change applies after the restart, no code change).
 'use strict';
 const { rateLimit } = require('express-rate-limit');
@@ -41,8 +39,6 @@ const settings = () => ({
   textDay: dayLimit(process.env.COACH_DAILY_LIMIT),
   voiceDay: dayLimit(process.env.COACH_VOICE_DAILY_LIMIT),
 });
-
-const forAdmin = (req) => (req && req.userRole) === 'admin';
 
 /** the student's language: the app's hint (X-Coach-Lang), else what they wrote, else English */
 function langOf(req) {
@@ -96,7 +92,6 @@ const secondsToKarachiMidnight = (now = Date.now()) => {
 function coachGuard(kind = 'text') {
   const voice = kind === 'voice';
   return (req, res, next) => {
-    if (forAdmin(req)) return next(); // admins: the route's own (unchanged) limits
     minute(req, res, async () => {
       try {
         const s = settings();
@@ -111,7 +106,4 @@ function coachGuard(kind = 'text') {
     });
   };
 }
-/** admins: adminLimit (today's behaviour); everyone else: the guard */
-const adminOr = (adminLimit, kind = 'text') => { const guard = coachGuard(kind); return (req, res, next) => (forAdmin(req) ? adminLimit(req, res, next) : guard(req, res, next)); };
-
-module.exports = { coachGuard, adminOr, forAdmin, settings, dayLimit, langOf, SLOW_DOWN, takeDay, karachiDay, _resetMinute: (userId) => minute.resetKey(`coach_guard:${userId}`) };
+module.exports = { coachGuard, settings, dayLimit, langOf, SLOW_DOWN, takeDay, karachiDay, _resetMinute: (userId) => minute.resetKey(`coach_guard:${userId}`) };

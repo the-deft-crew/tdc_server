@@ -110,7 +110,7 @@ const keepLogs = () => { const was = {}; for (const k of ["log", "warn", "error"
   r = await upload({ seconds: 75, lang: "ur" });
   check("over 60 s → 413", r.status === 413);
 
-  console.log("-- 3. voice: no daily cap for students (feat/coach-limits); admins keep theirs");
+  console.log("-- 3. voice: no daily cap for anyone (feat/coach-limits), admins included");
   const Usage = reqS("./models/AiDayUsage");
   const day = reqS("./utils/userRateLimit").karachiDay();
   const usedVoice = async () => ((await Usage.findOne({ user: String(P), kind: "transcribe", day }).lean()) || {}).n || 0;
@@ -122,10 +122,9 @@ const keepLogs = () => { const was = {}; for (const k of ["log", "warn", "error"
   let ok3 = 0;
   for (let i = 0; i < 3; i++) { r = await upload({ seconds: 4, lang: "en" }); if (r.status === 200 && r.json.data.text === "one more") ok3++; }
   check("a student with the old cap at 1: 3 more voice answers all go through (no visible daily cap)", ok3 === 3, String(ok3));
-  r = await upload({ seconds: 4, lang: "en" }, 300, TA);
-  check("an admin: under the cap, allowed", r.status === 200 && r.json.data.text === "one more", JSON.stringify(r.json));
-  r = await upload({ seconds: 4, lang: "en" }, 300, TA);
-  check("…over the admin's cap → 429 VOICE_DAILY_LIMIT, as before", r.status === 429 && r.json.code === "VOICE_DAILY_LIMIT" && /still type/.test(r.json.message), JSON.stringify(r.json));
+  let okA = 0;
+  for (let i = 0; i < 3; i++) { r = await upload({ seconds: 4, lang: "en" }, 300, TA); if (r.status === 200 && r.json.data.text === "one more") okA++; }
+  check("an admin, same rules: 3 voice answers over the old cap of 1 all go through", okA === 3, String(okA));
   check("…the AI writing help's daily count is untouched (voice never uses it)", (await usedAssist()) === 0);
   process.env.RATE_LIMIT_TRANSCRIBE_DAY_MAX = "40";
 

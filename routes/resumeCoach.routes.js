@@ -43,7 +43,7 @@ const handle = (fn) => async (req, res) => {
 // feat/coach-limits: students: no visible cap, only the hidden abuse guard (utils/coachLimits.js: 30 a minute, a 500 a
 // day safety cap, COACH_* env); admins: the hourly resume_ai limit and the daily budgets below, as before
 const CL = require("../utils/coachLimits");
-const limit = CL.adminOr(perUser("resume_ai"), "text");
+const limit = CL.coachGuard("text"); // feat/coach-limits: every role, only the hidden guard (no hourly / daily cap)
 const COACH = [auth, gate("resumeV2", "resumeCoach")];
 // the new app says it can show the v3 chat (before / after cards, the V3 score): X-Resume-Client: coach-v3
 const V3_CLIENT = "coach-v3";
@@ -167,18 +167,15 @@ router.get("/quality/:resumeId", auth, gate("resumeV2", "resumeCoach", "resumeCo
 //   POST /assist/summary { resumeId, role? }                        → { options: [2] }
 //   POST /assist/skills  { resumeId, role?, exclude[] }             → { suggestions, items: [{ name, group, why }], groups, ai, more }
 //                        10–15, ranked by the profile; the kit, the entries and the field even without AI
-// The AI down, slow or over the day's cap: a friendly message (503 AI_UNAVAILABLE / 429 AI_DAILY_LIMIT) and the
+// The AI down or slow: a friendly message (503 AI_UNAVAILABLE; the hidden guard: 429 SLOW_DOWN) and the
 // student carries on by hand. Logs: counts and error types only.
 const assist = require("../services/resumeAssist");
 const ASSIST = [auth, gate("resumeV2", "resumeCoach", "resumeCoachV4"), limit];
 const AI_DOWN = "AI help isn't available right now. You can keep writing yourself and try again in a minute.";
-const AI_DAY = "you've used today's AI suggestions. they come back tomorrow; you can keep writing yourself.";
 const keySet = () => !!String(process.env.OPENAI_API_KEY || "").trim();
-const takeAssist = (req) => require("../utils/userRateLimit").assistBudget.take(String(req.userId));
 const assistRun = (kind, fn) => async (req, res) => {
   try {
     if (!keySet()) return fail(res, 503, "AI_UNAVAILABLE", AI_DOWN);
-    if (CL.forAdmin(req) && !(await takeAssist(req))) return fail(res, 429, "AI_DAILY_LIMIT", AI_DAY); // admins only (today's cap)
     res.json({ success: true, data: await fn(req) });
   } catch (e) {
     if (e instanceof assist.AssistError) return fail(res, e.status, e.code, e.message);
@@ -221,9 +218,9 @@ router.post("/assist/skills", ...ASSIST, async (req, res) => {
     const resume = await ownResume(req);
     const role = req.body?.role;
     const exclude = Array.isArray(req.body?.exclude) ? req.body.exclude.slice(0, 60) : []; // "more": the chips already shown
-    if (!keySet() || (CL.forAdmin(req) && !(await takeAssist(req)))) {
+    if (!keySet()) {
       const kitOnly = await assist.skills({ resume, role, noAi: true, exclude });
-      return res.json({ success: true, data: { ...kitOnly, ai: false, message: keySet() ? AI_DAY : AI_DOWN } });
+      return res.json({ success: true, data: { ...kitOnly, ai: false, message: AI_DOWN } });
     }
     const out = await assist.skills({ resume, role, exclude });
     res.json({ success: true, data: out.ai ? out : { ...out, message: AI_DOWN } });
@@ -236,7 +233,7 @@ router.post("/assist/skills", ...ASSIST, async (req, res) => {
 
 // feat/coach-agent (flag coachAgent, under resumeV2 + resumeCoach; off: 404 and the app keeps the current coach):
 // the AI coach that edits the resume with tools (services/coachAgent). No current step: where things go is decided by
-// meaning. One message = one agent turn (students: the hidden guard; admins: RATE_LIMIT_COACH_AGENT_DAY_MAX, default 25); taps
+// meaning. One message = one agent turn (the hidden guard only, every role); taps
 // on its buttons (job / project, delete confirm, skill chips) need no AI and are free.
 //   GET  /agent/:resumeId                                   → { messages, buttons, working, resume, v4 }
 //   POST /agent/:resumeId  { text, input: text | voice }     → { messages, changes, buttons, turn, working, resume, v4 }
@@ -248,7 +245,6 @@ const agent = require("../services/coachAgent");
 // gets 404 here, as with the flag off, and keeps the pre-agent coach (utils/coachV2Client.js agentClient)
 const agentApp = (req, res, next) => (require("../utils/coachV2Client").agentClient(req, req.userRole || "student") ? next() : fail(res, 404, "NOT_FOUND", "not found"));
 const AGENT = [auth, gate("resumeV2", "resumeCoach", "coachAgent"), agentApp];
-const AGENT_DAY = "you've used today's coach turns. you can still edit in the builder, and the coach is back tomorrow.";
 const agentRun = (fn) => async (req, res) => {
   if (!isId(req.params.resumeId)) return fail(res, 400, "BAD_ID", "resumeId required");
   try { res.json({ success: true, data: await fn(req, res) }); } catch (e) {
@@ -279,7 +275,6 @@ router.post("/agent/:resumeId", ...AGENT, async (req, res, next) => {
   const v2 = chatV2(req);
   const skip = v2 && require("../services/coachAgent/chatV2").isSkip(text); // "skip" needs no AI and is never refused
   if (!skip && !keySet()) throw new agent.AgentError(503, "AI_UNAVAILABLE", "the coach isn't available right now. you can edit in the builder.");
-  if (!skip && CL.forAdmin(req) && !(await require("../utils/userRateLimit").agentBudget.take(String(req.userId)))) throw new agent.AgentError(429, "AGENT_DAILY_LIMIT", AGENT_DAY); // admins only
   return agent.say(req.userId, req.params.resumeId, { text, input: b.input === "voice" ? "voice" : "text", v2 });
 }));
 router.post("/agent/:resumeId/confirm", auth, gate("resumeV2", "resumeCoach", "coachAgent", "coachChatV2"), agentApp, v2Only, agentRun((req) => {
@@ -298,9 +293,8 @@ router.post("/agent/:resumeId/edit", ...AGENT, agentRun((req) => {
 
 const audio = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } }).single("audio");
 // coach input (owner, 22 Dec): lang (en / ur / sd, from the app's chip) picks the language and script; voice has its
-// own daily cap for admins (RATE_LIMIT_TRANSCRIBE_DAY_MAX, default 40; students: the hidden guard). Up to 60 s. The
+// own optional cap (COACH_VOICE_DAILY_LIMIT, default unlimited) under the hidden guard, every role. Up to 60 s. The
 // audio is only in memory and is never stored; the text is sent back and never stored or logged (errors: name only).
-const VOICE_DAY = "you've used today's voice answers. you can still type, and voice is back tomorrow.";
 router.post("/transcribe", auth, gate("resumeV2", "resumeSpeak"), (req, res, next) => audio(req, res, (err) => (err ? fail(res, 413, "TOO_LONG", "keep it under a minute.") : next())), CL.coachGuard("voice"), async (req, res) => {
   try {
     const seconds = Number(req.body?.seconds);
@@ -309,7 +303,6 @@ router.post("/transcribe", auth, gate("resumeV2", "resumeSpeak"), (req, res, nex
     if (raw != null && raw !== "" && !require("../utils/voiceScript").langOf(raw)) return fail(res, 400, "BAD_LANG", "lang is en, ur or sd");
     if (!req.file?.buffer?.length) return fail(res, 400, "NO_AUDIO", "nothing was recorded. tap the mic and talk.");
     if (!keySet()) return fail(res, 503, "AI_UNAVAILABLE", "voice isn't available right now. you can type your answer.");
-    if (CL.forAdmin(req) && !(await require("../utils/userRateLimit").transcribeBudget.take(String(req.userId)))) return fail(res, 429, "VOICE_DAILY_LIMIT", VOICE_DAY); // admins only
     // coachChatV2 (Batch 3): one mic and no language from the app → the language is detected and the answer says how
     // sure it is ({ text, language, confident }). A language sent (an app before this) or the flag off: as before.
     const auto = (raw == null || raw === "") && chatV2(req);
