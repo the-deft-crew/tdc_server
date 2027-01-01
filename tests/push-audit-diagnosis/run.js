@@ -16,9 +16,9 @@ const reqS = Module.createRequire(path.join(SERVER, "server.js"));
 const results = [];
 const check = (name, ok, detail = "") => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && detail ? "  (" + detail + ")" : ""}`); };
 
-const SECRET_URI = "mongodb+srv://tdc_user:S3cretPassw0rd@cluster0.abcde.mongodb.net/tdc?retryWrites=true";
+const SECRET_URI = "mongodb+srv://tdc_user:S3cretPassw0rd@cluster0.abcd.mongodb.net/tdc?retryWrites=true";
 const LOCAL_URI = "mongodb://localuser:localpass@127.0.0.1:27017/tdc";
-const leaks = (text) => ["S3cretPassw0rd", "tdc_user", "cluster0.abcde", "mongodb+srv://", "mongodb://", "localpass", "127.0.0.1", "person@example.com"].filter((s) => String(text).includes(s));
+const leaks = (text) => ["S3cretPassw0rd", "tdc_user", "cluster0.abcd", "mongodb+srv://", "mongodb://", "localpass", "127.0.0.1", "person@example.com"].filter((s) => String(text).includes(s));
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tdc-audit-env-"));
 const envFile = (lines) => { const p = path.join(tmp, `${Math.random().toString(36).slice(2)}.env`); fs.writeFileSync(p, lines.join("\n")); return p; };
@@ -54,7 +54,7 @@ const envFile = (lines) => { const p = path.join(tmp, `${Math.random().toString(
     ["auth failed (code 8000 bad auth)", err("MongoServerError", "bad auth : Authentication failed.", { code: 8000, codeName: "AtlasError" }), /auth failed/],
     ["auth failed (code 18)", err("MongoServerError", "Authentication failed.", { code: 18, codeName: "AuthenticationFailed" }), /auth failed/],
     ["IP not allowed (Atlas whitelist)", err("MongooseServerSelectionError", "Could not connect to any servers in your MongoDB Atlas cluster. One common reason is that you're trying to access the database from an IP that isn't whitelisted."), /IP not allowed/],
-    ["host not found (SRV)", err("Error", "querySrv ENOTFOUND _mongodb._tcp.cluster0.abcde.mongodb.net", { code: "ENOTFOUND" }), /host not found/],
+    ["host not found (SRV)", err("Error", "querySrv ENOTFOUND _mongodb._tcp.cluster0.abcd.mongodb.net", { code: "ENOTFOUND" }), /host not found/],
     ["refused (local database down)", err("MongooseServerSelectionError", "connect ECONNREFUSED 127.0.0.1:27017"), /connection refused/],
     ["timeout", err("MongoServerSelectionError", "Server selection timed out after 30000 ms"), /timeout/],
     ["network / TLS", err("MongoNetworkError", "SSL routines: tlsv1 alert internal error"), /network error/],
@@ -75,7 +75,7 @@ const envFile = (lines) => { const p = path.join(tmp, `${Math.random().toString(
   check("says it isn't a connection problem, with the scrubbed message and file:line", /not a database connection error/.test(out) && /reading 'level'/.test(out) && /at:\s+services\/push\/audienceData\.js:104/.test(out), out);
   check("…the e-mail and the connection string cut out of the message", leaks(out).length === 0 && /<address>/.test(out) && /<connection string>/.test(out), leaks(out).join());
   check("…the .env source named", /from the \.env file/.test(out));
-  check("scrub: hosts, IPs and long messages", db.scrub("x cluster0.abcde.mongodb.net y 10.0.0.1:27017 z db.example.org:27017") === "x <host> y <ip> z <host>" && db.scrub("a".repeat(500)).length === 160);
+  check("scrub: hosts, IPs and long messages", db.scrub("x cluster0.abcd.mongodb.net y 10.0.0.1:27017 z db.example.org:27017") === "x <host> y <ip> z <host>" && db.scrub("a".repeat(500)).length === 160);
 
   console.log("-- the script end to end (no database)");
   const quietEnv = (vars) => ({ ...vars });
