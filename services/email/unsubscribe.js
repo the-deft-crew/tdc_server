@@ -48,8 +48,9 @@ const isSuppressed = async (email) => !!(await Suppression().exists({ _id: norm(
 async function suppress(email, { source = "link", campaign = null } = {}) {
   await Suppression().updateOne({ _id: norm(email) }, { $setOnInsert: { _id: norm(email), source, campaign, at: new Date() } }, { upsert: true });
 }
+// a bounced / complained address stays suppressed (feat/app-install-reach)
 async function resubscribe(email) {
-  const r = await Suppression().deleteOne({ _id: norm(email) });
+  const r = await Suppression().deleteOne({ _id: norm(email), source: { $nin: ["bounce", "complaint"] } });
   return r.deletedCount > 0;
 }
 

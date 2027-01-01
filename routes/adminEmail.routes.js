@@ -17,6 +17,12 @@
 //   GET    /campaigns/:id/recipients?page=&limit=&status=&q=   (feat/email-campaigns-redesign) the list written when
 //                                      sending started, read only: address, status, why it was skipped, when. 50 a
 //                                      page at most; nothing new is kept
+//   GET    /install/summary           (feat/app-install-reach) the "get the app" reminder: per segment (come_back /
+//                                      get_app) students without the app, sendable now, reminded too often / too
+//                                      recently, installed after a reminder; the preset copy; the rules
+//   POST   /install/campaign { segment, reason }  a draft with the preset copy (audience install, purpose
+//                                      app_install); the reason (at least 10 characters) is kept and logged. Then
+//                                      the usual /campaigns/:id/test, /send, /pause, /resume, /cancel, /results.
 // Every action is a domain event email.campaign.* (who, which, when). The recipient list leaves the server only
 // through /recipients, a page at a time, to an admin with email.send.
 const express = require("express");
@@ -65,7 +71,8 @@ const STATUS_LABEL = { campaign_limit: "today's campaign e-mails are used up: it
 
 const view = (c) => ({
   _id: c._id, name: c.name, kind: c.kind, status: c.status,
-  audience: { mode: c.audience?.mode || "filters", filters: c.audience?.filters || {}, userIds: (c.audience?.userIds || []).map(String), emails: c.audience?.emails || [] },
+  audience: { mode: c.audience?.mode || "filters", filters: c.audience?.filters || {}, userIds: (c.audience?.userIds || []).map(String), emails: c.audience?.emails || [], ...(c.audience?.mode === "install" ? { segment: c.audience.segment || "" } : {}) },
+  purpose: c.purpose || "",
   subject: c.subject || "", preheader: c.preheader || "", heading: c.heading || "", body: c.body || "",
   button: { label: c.button?.label || "", url: c.button?.url || "" }, imageUrl: c.imageUrl || "", replyTo: c.replyTo || "",
   scheduleAt: c.scheduleAt || null, scheduleAtKarachi: karachi(c.scheduleAt),
@@ -77,7 +84,7 @@ const view = (c) => ({
   counts: { recipients: c.counts?.recipients || 0, sent: c.counts?.sent || 0, failed: c.counts?.failed || 0, skipped: c.counts?.skipped || {} },
 });
 // a list row: without the pasted addresses and ids (they can be 2,000 long)
-const listView = (c) => { const v = view(c); v.audience = { mode: v.audience.mode, size: v.audience.mode === "people" ? v.audience.userIds.length : v.audience.mode === "emails" ? v.audience.emails.length : null }; return v; };
+const listView = (c) => { const v = view(c); v.audience = { mode: v.audience.mode, size: v.audience.mode === "people" ? v.audience.userIds.length : v.audience.mode === "emails" ? v.audience.emails.length : null, ...(v.audience.segment ? { segment: v.audience.segment } : {}) }; return v; };
 
 const nameOf = (raw) => {
   const name = String(raw ?? "").trim().replace(/\s+/g, " ");
@@ -106,6 +113,9 @@ async function input(body = {}, { partial = false } = {}) {
       if (n !== a.filters.includeGroupIds.length) throw bad("A group you picked doesn't exist any more.");
     }
     set.audience = a;
+    // the app reminder's rules (max 3, 7 days apart, stop once installed) follow the install audience
+    set.purpose = a.mode === "install" ? "app_install" : "";
+    if (a.mode === "install") set.kind = "news";
   }
   const fields = ["subject", "preheader", "heading", "body", "button", "imageUrl"];
   if (!partial || fields.some((k) => body[k] !== undefined)) {
@@ -182,6 +192,31 @@ router.get("/groups", async (req, res) => {
   } catch (err) { fail(res, err); }
 });
 
+// feat/app-install-reach: the "get the app" reminder
+const INSTALL_REASON_MIN = 10;
+router.get("/install/summary", countLimit, async (req, res) => {
+  try {
+    res.set("Cache-Control", "no-store").json(await require("../services/email/install").summary());
+  } catch (err) { fail(res, err); }
+});
+router.post("/install/campaign", async (req, res) => {
+  try {
+    const install = require("../services/email/install");
+    const segment = String(req.body?.segment ?? "");
+    const p = install.preset(segment);
+    const reason = String(req.body?.reason ?? "").trim().replace(/\s+/g, " ");
+    if (reason.length < INSTALL_REASON_MIN) throw bad(`Say why this reminder goes out now (at least ${INSTALL_REASON_MIN} characters).`);
+    if (reason.length > 500) throw bad("The reason is too long (at most 500 characters).");
+    const day = new Date().toISOString().slice(0, 10);
+    const set = await input({ name: `${p.name} ${day}`, kind: "news", audience: { mode: "install", segment }, subject: p.subject, preheader: p.preheader, heading: p.heading, body: p.body, noticeReason: reason });
+    const doc = await EmailCampaign.create({ ...nest(stamp(set, req)), status: "draft", createdBy: req.userId });
+    await event("created", doc, req.userId, { purpose: "app_install", segment });
+    await require("../services/adminActionLog").recordSafe({ admin: req.userId, action: "email.install.create", targetType: "EmailCampaign", targetId: String(doc._id),
+      after: { segment }, reason, requestId: req.id || "" });
+    res.status(201).json(view(doc.toObject()));
+  } catch (err) { fail(res, err); }
+});
+
 router.get("/campaigns", async (req, res) => {
   try {
     const rows = await EmailCampaign.find({}).sort({ createdAt: -1 }).limit(100).lean();
@@ -215,6 +250,7 @@ const stamp = (set, req) => {
 router.post("/campaigns", async (req, res) => {
   try {
     const set = stamp(await input(req.body || {}), req);
+    if (set.audience?.mode === "install") throw bad("Make an app reminder from the \"get the app\" card (it needs a reason).");
     if (set.kind === "important" && !(await noticeAllowed(req, res))) return;
     const doc = await EmailCampaign.create({ ...nest(set), status: "draft", createdBy: req.userId });
     await event("created", doc, req.userId);
@@ -248,6 +284,9 @@ router.put("/campaigns/:id", async (req, res) => {
     const c = await load(req, res); if (!c) return;
     if (!EDITABLE.includes(c.status)) return conflict(res, c.status, "This campaign can't be changed any more.");
     const set = { ...stamp(await input(req.body || {}, { partial: true }), req), updatedBy: req.userId, status: "draft", scheduleAt: null };
+    if ((set.purpose ?? c.purpose) === "app_install" && (set.kind || c.kind) !== "news") throw bad("The app reminder is a news e-mail (unsubscribed people are skipped).");
+    if (c.purpose === "app_install" && set.audience && set.audience.mode !== "install") throw bad("The app reminder's audience can't be changed. Make a new one from the \"get the app\" card.");
+    if (c.purpose !== "app_install" && set.audience?.mode === "install") throw bad("Make an app reminder from the \"get the app\" card.");
     if ((set.kind || c.kind) === "important" && !(await noticeAllowed(req, res))) return;
     const after = await move(c, EDITABLE, set);
     if (!after) return changed(res, c);
@@ -391,6 +430,8 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "GET /people": "email.send",
   "GET /groups": "email.send",
   "GET /campaigns": "email.send",
+  "GET /install/summary": "email.send",
+  "POST /install/campaign": "email.send",
   "POST /campaigns": "email.send",
   "POST /campaigns/preview": "email.send",
   "GET /campaigns/:id": "email.send",

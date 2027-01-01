@@ -236,6 +236,15 @@ async function getReceipts(ids, projectOfId = {}) {
   return out;
 }
 
+// feat/app-install-reach: is an access token set for each project? Names only, never a value. With Enhanced Push
+// Security on, a project without one can't be sent to.
+function security() {
+  const projects = PROJECTS.map((p) => ({ project: short(p.id), name: p.name, tokenEnv: tokenSource(p.id), envToSet: envName(p.id) }));
+  const warnings = projects.filter((p) => !p.tokenEnv).map((p) =>
+    `no Expo access token for project ${p.project} (${p.name}): set ${p.envToSet} (or EXPO_ACCESS_TOKEN) in Railway. Without it pushes to these phones fail once Enhanced Push Security is on.`);
+  return { projects, warnings };
+}
+
 const projectOfEntries = (entries) =>
   Object.fromEntries((entries || []).filter((e) => e?.token && isProjectId(e.projectId)).map((e) => [e.token, e.projectId]));
 
@@ -244,6 +253,7 @@ module.exports = {
   isProjectId,
   envName,
   tokenSource,
+  security,
   projectFromExperience,
   sendByProject,
   getReceipts,

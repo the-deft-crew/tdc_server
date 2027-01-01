@@ -1,8 +1,9 @@
 // services/push/audience.js — push targeting (flag pushTargeting), phase 1: who a targeted push would reach.
 //   clean(raw)                     → the filters, checked (a TypeError with a plain message for a bad value: 400)
 //   userQuery(filters, { now })    → one Mongo filter on User (built with find / distinct / count only, no aggregate)
-//   count(filters, { category, now }) → { total, reachable, reachableByProject: { d14cdf3a, noProject },
+//   count(filters, { category, now }) → { total, reachable, reachableByProject: { d14cdf3a, noProject, oldBuild },
 //                                        notReachable: { noToken, otherProject, pushOff, categoryOff, overCap },
+//                                        oldBuildIncluded,
 //                                        untyped? (only with universityTypes): { students, universities } }
 // Filters (every one optional; empty = every active student):
 //   cities[]           the effective city (services/place/city.js): the account's city, else its university's city;
@@ -205,6 +206,10 @@ function categoryOff(profile, category, { campaign = false } = {}) {
   return !!key && profile?.notifPrefs?.[key] === false;
 }
 
+// feat/app-install-reach: phones on the old build (EAS project 112506b0) get pushes (108/108 delivered in 30 days), so
+// they count as reachable ("reachable (old build)"). PUSH_REACH_OLD_BUILD=off / 0 / false leaves them out again.
+const oldBuildIncluded = () => !/^(off|0|false|no)$/i.test(String(process.env.PUSH_REACH_OLD_BUILD ?? "").trim());
+
 async function count(filters = {}, { category = null, campaign = false, important = false, now = new Date(), batch = 1000 } = {}) {
   const allowed = campaign ? CAMPAIGN_CATEGORIES : CATEGORIES;
   if (category != null && !allowed.includes(category)) throw bad(`category must be one of: ${allowed.join(", ")}.`);
@@ -213,7 +218,8 @@ async function count(filters = {}, { category = null, campaign = false, importan
   const PushBudget = model("PushBudget", "PushBudget");
   const q = await userQuery(filters, { now });
   const total = await User.countDocuments(q);
-  const out = { total, reachable: 0, reachableByProject: { d14cdf3a: 0, noProject: 0 }, notReachable: { noToken: 0, otherProject: 0, pushOff: 0, categoryOff: 0, overCap: 0 } };
+  const withOld = oldBuildIncluded();
+  const out = { total, reachable: 0, reachableByProject: { d14cdf3a: 0, noProject: 0, oldBuild: 0 }, notReachable: { noToken: 0, otherProject: 0, pushOff: 0, categoryOff: 0, overCap: 0 }, oldBuildIncluded: withOld };
   const today = dayKey(now);
   let last = null;
   for (;;) {
@@ -230,12 +236,12 @@ async function count(filters = {}, { category = null, campaign = false, importan
     for (const u of page) {
       const project = projectOf(u.pushTokens);
       if (!project) { out.notReachable.noToken += 1; continue; }
-      if (project === "otherProject") { out.notReachable.otherProject += 1; continue; }
+      if (project === "otherProject" && !withOld) { out.notReachable.otherProject += 1; continue; }
       const p = prof.get(String(u._id));
       if (pushOff(u, p, { important })) { out.notReachable.pushOff += 1; continue; }
       if (category && categoryOff(p, category, { campaign })) { out.notReachable.categoryOff += 1; continue; }
       if (overCap(u, p, bud.get(String(u._id)), now, { important })) { out.notReachable.overCap += 1; continue; }
-      out.reachableByProject[project] += 1;
+      out.reachableByProject[project === "otherProject" ? "oldBuild" : project] += 1;
       out.reachable += 1;
     }
     if (page.length < batch) break;
@@ -259,4 +265,4 @@ async function untyped(filters, { now }) {
   return { students, universities: withStudents };
 }
 
-module.exports = { clean, userQuery, count, projectOf, pushOff, groupFilter, CATEGORIES, CAMPAIGN_CATEGORIES, YEARS, USER_TYPES, UNIVERSITY_TYPES, D14, _test: { overCap, pushOff, categoryOff } };
+module.exports = { clean, userQuery, count, projectOf, oldBuildIncluded, isExpoToken, pushOff, groupFilter, CATEGORIES, CAMPAIGN_CATEGORIES, YEARS, USER_TYPES, UNIVERSITY_TYPES, D14, _test: { overCap, pushOff, categoryOff } };

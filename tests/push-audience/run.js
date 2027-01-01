@@ -131,9 +131,32 @@ const ACTIVE_STUDENTS = Object.keys(S).length; // the plain student + all of S b
   console.log("── reachable");
   r = await count({});
   const c = r.json;
-  check("reachable = tdc project + no project; the rest named", c.reachableByProject.noProject === 1 && c.notReachable.noToken === 2 && c.notReachable.otherProject === 1
-    && c.notReachable.pushOff === 1 && c.notReachable.overCap === 1 && c.reachable === c.reachableByProject.d14cdf3a + c.reachableByProject.noProject
+  // feat/app-install-reach: the old build (112506b0) is reachable by default; PUSH_REACH_OLD_BUILD=off leaves it out
+  check("reachable = tdc project + no project + old build; the rest named", c.reachableByProject.noProject === 1 && c.reachableByProject.oldBuild === 1 && c.oldBuildIncluded === true
+    && c.notReachable.noToken === 2 && c.notReachable.otherProject === 0
+    && c.notReachable.pushOff === 1 && c.notReachable.overCap === 1 && c.reachable === c.reachableByProject.d14cdf3a + c.reachableByProject.noProject + c.reachableByProject.oldBuild
     && c.reachable + Object.values(c.notReachable).reduce((a, b) => a + b, 0) === c.total, JSON.stringify(c));
+  for (const v of ["off", "0", "false"]) {
+    process.env.PUSH_REACH_OLD_BUILD = v;
+    const off = (await count({})).json;
+    check(`PUSH_REACH_OLD_BUILD=${v}: the old build is not reachable, one fewer`, off.oldBuildIncluded === false && off.reachableByProject.oldBuild === 0 && off.notReachable.otherProject === 1 && off.reachable === c.reachable - 1, JSON.stringify(off));
+  }
+  process.env.PUSH_REACH_OLD_BUILD = "on";
+  check("PUSH_REACH_OLD_BUILD=on: included", (await count({})).json.oldBuildIncluded === true);
+  delete process.env.PUSH_REACH_OLD_BUILD;
+  // push security: each project's access token set or not, by NAME only
+  check("push security: no token set → a warning per project, naming the variable to set", c.pushSecurity?.warnings?.length === 2 && c.pushSecurity.warnings.some((w) => w.includes("EXPO_ACCESS_TOKEN_D14CDF3A")) && c.pushSecurity.warnings.some((w) => w.includes("EXPO_ACCESS_TOKEN_112506B0")), JSON.stringify(c.pushSecurity));
+  process.env.EXPO_ACCESS_TOKEN_D14CDF3A = "fake-secret-value-d14";
+  let sec = (await count({})).json.pushSecurity;
+  check("…the d14 token set: only the old build warns; the value is never in the answer", sec.warnings.length === 1 && sec.warnings[0].includes("112506b0") && sec.projects.find((p) => p.project === "d14cdf3a").tokenEnv === "EXPO_ACCESS_TOKEN_D14CDF3A" && !JSON.stringify(sec).includes("fake-secret"), JSON.stringify(sec));
+  process.env.EXPO_ACCESS_TOKEN = "fake-secret-shared";
+  sec = (await count({})).json.pushSecurity;
+  check("…the shared fallback set: no warning (the old build uses EXPO_ACCESS_TOKEN)", sec.warnings.length === 0 && sec.projects.find((p) => p.project === "112506b0").tokenEnv === "EXPO_ACCESS_TOKEN" && !JSON.stringify(sec).includes("fake-secret"), JSON.stringify(sec));
+  delete process.env.EXPO_ACCESS_TOKEN_D14CDF3A; delete process.env.EXPO_ACCESS_TOKEN;
+  // reachable by e-mail, same filters, only when asked
+  check("no e-mail count unless asked", c.email === undefined);
+  const em = (await count({}, { withEmail: true })).json;
+  check("withEmail: reachable by e-mail is counted (verified address, not unsubscribed / bounced)", Number.isInteger(em.email?.reachable) && em.email.reachable <= c.total && em.email.reachable > 0, JSON.stringify(em.email));
   check("quiet mode counts as reachable while notification modes are off for the student", c.notReachable.pushOff === 1);
   process.env.FLAG_NOTIF_SETTINGS_V2 = "on";
   r = await count({});

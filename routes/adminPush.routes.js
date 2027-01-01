@@ -68,7 +68,16 @@ router.post("/audience/count", countLimit, flagOn, async (req, res) => {
     const filters = audience.clean(req.body?.filters || {});
     const category = req.body?.category ?? null;
     // phase 2: { campaign: true } counts a campaign category against the students' own "what tdc sends you" switches
-    res.set("Cache-Control", "no-store").json(await audience.count(filters, { category, campaign: req.body?.campaign === true, important: req.body?.important === true }));
+    const out = await audience.count(filters, { category, campaign: req.body?.campaign === true, important: req.body?.important === true });
+    // feat/app-install-reach: is each project's Expo access token set (names only), and, asked with { withEmail: true },
+    // how many of the same students an e-mail would reach (verified address, not unsubscribed / bounced)
+    out.pushSecurity = require("../utils/expoProjects").security();
+    if (req.body?.withEmail === true) {
+      const { excludePushedToday, ...rest } = filters;
+      const e = await require("../services/email/audience").count({ mode: "filters", filters: rest }, { kind: "news", verifiedOnly: true });
+      out.email = { reachable: e.sendable, withEmail: e.withEmail, unsubscribed: e.unsubscribed, bounced: e.bounced || 0 };
+    }
+    res.set("Cache-Control", "no-store").json(out);
   } catch (err) { fail(res, err); }
 });
 

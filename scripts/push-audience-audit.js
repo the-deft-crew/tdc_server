@@ -25,6 +25,16 @@ const rows = (o, keys, labels = {}) => ORDER(o || {}, keys).map(([k, v]) => `   
 const sendLine = (name) => name === "EXPO_ACCESS_TOKEN" ? "only the shared fallback (EXPO_ACCESS_TOKEN is set)"
   : name ? `yes (${name} is set)` : "no access token set: Expo accepts the send only while Enhanced Push Security is off";
 
+// feat/app-install-reach: a warning for each project without an Expo access token (variable names only, never a value)
+const PROJECT_ENV = { d14cdf3a: "EXPO_ACCESS_TOKEN_D14CDF3A", "112506b0": "EXPO_ACCESS_TOKEN_112506B0" };
+function securityLines(cfg) {
+  if (!cfg) return [];
+  const missing = Object.keys(PROJECT_ENV).filter((p) => p in cfg && !cfg[p]);
+  return ["", "push security (Expo access tokens)",
+    ...Object.keys(PROJECT_ENV).filter((p) => p in cfg).map((p) => `  ${p}: ${cfg[p] ? `set (${cfg[p]})` : "not set"}`),
+    ...missing.map((p) => `  WARNING: no EXPO_ACCESS_TOKEN* is set for project ${p}: set ${PROJECT_ENV[p]} (or EXPO_ACCESS_TOKEN) in Railway. Without it, pushes to these phones fail once Enhanced Push Security is on.`)];
+}
+
 function format(r) {
   const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : "0%");
   const u = r.university; const c = r.city; const p = r.reach; const s = r.students;
@@ -90,6 +100,7 @@ function format(r) {
     ...(r.unmatchedNames.length > 100 ? [`  … and ${r.unmatchedNames.length - 100} more names`] : []),
     `  names typed by one student only (not shown): ${r.unmatchedSingletons}`,
     `  values that look like an e-mail or phone (not shown): ${r.unmatchedPersonalLooking}`,
+    ...securityLines(r.oldProject?.sendConfig),
   ];
   return lines.join("\n");
 }
@@ -123,4 +134,4 @@ async function main({ env = process.env, connect = (uri) => mongoose.connect(uri
 }
 
 if (require.main === module) main().then((code) => process.exit(code), (e) => { console.error(db.diagnose(e, { stage: "start" }).join("\n")); process.exit(1); });
-module.exports = { format, main };
+module.exports = { format, main, securityLines };

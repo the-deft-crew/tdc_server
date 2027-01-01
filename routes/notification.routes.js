@@ -91,6 +91,10 @@ router.put('/save-token', auth, async (req, res) => {
     );
 
     console.log('[Notification] Push token saved for user:', require("../utils/logId")(userId));
+    // feat/app-install-reach: a student who got the "get the app" e-mail installed it (once; reads only otherwise)
+    if (/^Expo(nent)?PushToken\[.+\]$/.test(String(token))) {
+      await require('../services/email/install').noteInstalled(String(userId)).catch((e) => console.warn('[Notification] install note failed:', e?.name || 'Error'));
+    }
     res.json({ success: true });
   } catch (err) {
     console.error('[Notification] Error saving token:', err);
