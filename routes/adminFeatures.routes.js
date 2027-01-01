@@ -109,10 +109,15 @@ router.post("/university-rules", handle(async (req) => uniRules.create({
   hideExisting: req.body?.hideExisting, reason: req.body?.reason, confirm: req.body?.confirm, requestId: req.id,
 })));
 // feat/app-version-policy: the lowest app version allowed and the one recommended (the app's update screen / banner)
-router.get("/app-version", handle(async () => appVersion.policy({ fresh: true })));
-router.put("/app-version", handle(async (req) => appVersion.update({
-  minimum: req.body?.minimum, recommended: req.body?.recommended, message: req.body?.message, reason: req.body?.reason,
-}, req.userId)));
+// feat/app-version-v2: + enabled, android / ios { minimum, recommended }, message_en, message_roman_ur
+router.get("/app-version", handle(async () => appVersion.settings()));
+router.put("/app-version", handle(async (req) => {
+  const b = req.body || {};
+  return appVersion.update({
+    enabled: b.enabled, minimum: b.minimum, recommended: b.recommended, android: b.android, ios: b.ios,
+    message: b.message, message_en: b.message_en, message_roman_ur: b.message_roman_ur, reason: b.reason,
+  }, req.userId);
+}));
 router.delete("/university-rules/:id", handle(async (req) => uniRules.remove({ adminId: req.userId, id: req.params.id, reason: req.body?.reason, requestId: req.id })));
 router.get("/university-changes", handle(async () => require("../services/universityChangeLock").pending()));
 router.post("/university-changes/:id", handle(async (req) => require("../services/universityChangeLock").decide({
