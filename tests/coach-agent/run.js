@@ -21,6 +21,9 @@ process.env.RATE_LIMIT_COACH_AGENT_DAY_MAX = "200";
 const fs = require("fs");
 const path = require("path");
 const h = require("../hiring-fixes/harness")(process.argv[2], { extraRoutes: [["/api/resume/ai", "./routes/resumeCoach.routes"], ["/api/resume", "./routes/resume.routes"]], models: ["Resume", "ResumeCoachSession", "AiDayUsage", "ResumeSpellCache", "ResumeCreationLock", "University", "ProfessionalProfile"] });
+// feat/coach-v2-rollout: students get the agent only from an app that says coach-chat-v2 (utils/coachV2Client.js); this suite
+// models that app (coachChatV2 stays off here, so the agent without v2). Without the marker: tests/coach-v2-rollout
+const call = (method, url, o = {}) => h.call(method, url, { ...o, headers: { "x-resume-client": "coach-v3, coach-v4, coach-sort, coach-chat-v2", ...(o.headers || {}) } });
 const { check, oid, user, token, fake, coll, reqS } = h;
 const SERVER = path.resolve(process.argv[2] || path.join(__dirname, "..", ".."));
 
@@ -83,16 +86,16 @@ const lines = (e) => (e.bullets && e.bullets.length ? e.bullets : e.achievements
     education: [{ _id: oid(), institution: "Mehran University", degree: "BE Software Engineering", startDate: new Date("2021-09-01"), endDate: new Date("2025-06-01") }],
     projects: [], skills: [{ name: "JavaScript" }], workExperience: [], activities: [], volunteering: [], certifications: [], awards: [], languages: [] });
   const seed = (extra = {}, who = P) => { const id = oid(); fake.seed(coll("Resume"), [{ _id: id, ...base(who), ...extra }]); return id; };
-  const say = (id, text, o = {}) => h.call("POST", `/api/resume/ai/agent/${id}`, { tok: o.tok || T, body: { text, input: o.voice ? "voice" : "text" } });
-  const tap = (id, choice, tok = T) => h.call("POST", `/api/resume/ai/agent/${id}`, { tok, body: { choice } });
+  const say = (id, text, o = {}) => call("POST", `/api/resume/ai/agent/${id}`, { tok: o.tok || T, body: { text, input: o.voice ? "voice" : "text" } });
+  const tap = (id, choice, tok = T) => call("POST", `/api/resume/ai/agent/${id}`, { tok, body: { choice } });
   const agentCalls = () => calls.filter((c) => c.kind === "agent");
 
   // ---------- 1. the flag ----------
   let id = seed();
-  let r = await h.call("GET", `/api/resume/ai/agent/${id}`, { tok: T });
+  let r = await call("GET", `/api/resume/ai/agent/${id}`, { tok: T });
   check("flag off for a student → 404 (the current coach stays)", r.status === 404);
   const adminId = seed({}, A);
-  r = await h.call("GET", `/api/resume/ai/agent/${adminId}`, { tok: TA });
+  r = await call("GET", `/api/resume/ai/agent/${adminId}`, { tok: TA });
   check("admins: on by default (no Railway value) → the greeting", r.status === 200 && /Tell me about anything/.test(r.json.data.messages[0].text));
   const flags = reqS("./config/featureFlags");
   check("the flag: off by default, client-visible, students by grant, admins by code", flags.FLAGS.coachAgent.default === false && flags.FLAGS.coachAgent.client === true && flags.isEnabled("coachAgent", { id: String(A), role: "admin" }) && !flags.isEnabled("coachAgent", { id: String(P), role: "student" }));
@@ -287,7 +290,7 @@ const lines = (e) => (e.bullets && e.bullets.length ? e.bullets : e.achievements
   d = await fresh(id);
   check("…yes → both deleted, Gamma kept", r.status === 200 && d.projects.length === 1 && d.projects[0].name === "Gamma");
   const delTurn = r.json.data.turn;
-  r = await h.call("POST", `/api/resume/ai/agent/${id}/undo`, { tok: T, body: { turn: delTurn } });
+  r = await call("POST", `/api/resume/ai/agent/${id}/undo`, { tok: T, body: { turn: delTurn } });
   d = await fresh(id);
   check("undo → Alpha and Beta back, in their places", r.status === 200 && d.projects.map((p) => p.name).join(",") === "Alpha,Beta,Gamma");
   r = await say(id, "delete everything");
@@ -306,15 +309,15 @@ const lines = (e) => (e.bullets && e.bullets.length ? e.bullets : e.achievements
   r = await say(id, "rename Alpha to Alpha App");
   const renTurn = r.json.data.turn;
   const e1 = (await fresh(id)).projects[0];
-  r = await h.call("POST", `/api/resume/ai/agent/${id}/edit`, { tok: T, body: { field: "projects", entryId: e1._id, bullets: ["Built Alpha with care"] } });
+  r = await call("POST", `/api/resume/ai/agent/${id}/edit`, { tok: T, body: { field: "projects", entryId: e1._id, bullets: ["Built Alpha with care"] } });
   check("the card's edit → the lines saved", r.status === 200 && lines(r.json.data.resume.projects[0])[0] === "Built Alpha with care");
-  r = await h.call("POST", `/api/resume/ai/agent/${id}/undo`, { tok: T, body: { turn: renTurn } });
+  r = await call("POST", `/api/resume/ai/agent/${id}/undo`, { tok: T, body: { turn: renTurn } });
   check("undo after an edit since → 409 CHANGED \"undo anyway?\"", r.status === 409 && r.json.code === "CHANGED");
-  r = await h.call("POST", `/api/resume/ai/agent/${id}/undo`, { tok: T, body: { turn: renTurn, force: true } });
+  r = await call("POST", `/api/resume/ai/agent/${id}/undo`, { tok: T, body: { turn: renTurn, force: true } });
   check("…force → undone", r.status === 200 && (await fresh(id)).projects[0].name === "Alpha");
-  r = await h.call("POST", `/api/resume/ai/agent/${id}/undo`, { tok: T, body: { turn: gTurn } });
+  r = await call("POST", `/api/resume/ai/agent/${id}/undo`, { tok: T, body: { turn: gTurn } });
   check("an older turn can still be undone (Gamma back)", r.status === 200 && (await fresh(id)).projects.some((p) => p.name === "Gamma"));
-  r = await h.call("POST", `/api/resume/ai/agent/${id}/edit`, { tok: T, body: { field: "projects", entryId: e1._id, bullets: ["a", "b", "c", "d", "e"] } });
+  r = await call("POST", `/api/resume/ai/agent/${id}/edit`, { tok: T, body: { field: "projects", entryId: e1._id, bullets: ["a", "b", "c", "d", "e"] } });
   check("the card's edit: more than 4 lines refused", r.status === 400);
   script = [{ when: /^add a project Kitab$/, all: [["add_entry", { section: "projects", fields: { name: "Kitab" }, bullets: ["Built a book exchange app"] }], ["reply", { message: "Added Kitab." }]] },
     { when: /^undo that$/, all: [["undo_last", {}], ["reply", { message: "Undone." }]] }];

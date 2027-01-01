@@ -30,7 +30,15 @@ router.get('/flags/me', auth, (req, res) => {
   // student (missing = available, so an older server or a guest never hides anything)
   const campus = {};
   if (user.id) for (const g of require('../utils/featureGroups').GROUP_KEYS) if (require('../services/universityRules').groupOff(g, user.id)) campus[`campusOff_${g}`] = true;
-  res.json({ ...clientFlags(user), ...campus });
+  // feat/coach-v2-rollout: coachChatV2 is reported on only to an app that can show it (X-Resume-Client: … coach-chat-v2),
+  // so an older app never sees a v2 flag it can't act on and the server never answers it with v2 behaviour
+  const flags = clientFlags(user);
+  // feat/coach-v2-rollout: an app without the coach-chat-v2 marker sees coachChatV2 off, and coachAgent off unless the
+  // account is an admin (so older apps keep the pre-agent coach even when both are on for students)
+  const C = require('../utils/coachV2Client');
+  if (!C.v2Client(req)) flags.coachChatV2 = false;
+  if (!C.agentClient(req, user.role)) flags.coachAgent = false;
+  res.json({ ...flags, ...campus });
 });
 
 // ---------- app version policy (feat/app-version-policy) ----------

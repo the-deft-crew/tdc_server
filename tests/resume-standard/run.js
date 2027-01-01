@@ -10,7 +10,9 @@
 //   node tests/resume-standard/run.js [serverDir]
 process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || "test-only-not-a-key";
 const h = require("../hiring-fixes/harness")(process.argv[2], { extraRoutes: [["/api/resume", "./routes/resume.routes"]], models: ["Resume", "ResumeCoachSession", "AiDayUsage", "ResumeSpellCache", "ResumeCreationLock", "University", "ProfessionalProfile"] });
-const { check, oid, user, token, fake, coll, reqS, call } = h;
+const { check, oid, user, token, fake, coll, reqS } = h;
+// the app with the v2 coach UI says so on every resume call (utils/coachV2Client.js); older apps keep today's builder
+const call = (method, url, o = {}) => h.call(method, url, { ...o, headers: { "x-resume-client": "coach-v3, coach-v4, coach-sort, coach-chat-v2", ...(o.headers || {}) } });
 const S = reqS("./services/resumeStandard");
 const X = reqS("./utils/skillTaxonomyExtra");
 const T = reqS("./utils/skillTaxonomy");

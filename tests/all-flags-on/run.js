@@ -45,7 +45,7 @@ const READS = [
     if (r.status >= 500 || r.status === 0) errors.push(`${r.status} GET ${url}`);
   }
   check(`all flags on: ${READS.length} reads answer, no server error`, errors.length === 0, errors.join(" | "));
-  const flags = (await call("GET", "/api/app/flags/me", { tok })).json || {};
+  const flags = (await call("GET", "/api/app/flags/me", { tok, headers: { "x-resume-client": "coach-v3, coach-v4, coach-sort, coach-chat-v2" } })).json || {}; // the app with the v2 coach UI
   const clientFlags = GRANTABLE.filter((f) => FLAGS[f].client);
   const notOn = clientFlags.filter((f) => flags[f] !== true);
   check(`…the app sees every client flag on (${clientFlags.length})`, notOn.length === 0, notOn.join(","));

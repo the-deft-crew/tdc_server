@@ -31,13 +31,15 @@ const HELLO = "Hi! Tell me about anything for your resume: a project, a job, you
 const KEEP_MESSAGES = 200;
 const KEEP_TURNS = 10;
 
-async function load(userId, resumeId) {
+// strict (feat/coach-v2-rollout): the route says the student has coach chat v2 AND an app that shows it; only then are
+// the agent's saves held to the resume standard (an older app keeps the old coach: observed only, never refused)
+async function load(userId, resumeId, { strict = false } = {}) {
   const Resume = require('../../models/Resume');
   const Session = require('../../models/ResumeCoachSession');
   const doc = await Resume.findOne({ _id: resumeId, user: userId });
   if (!doc) throw new A.AgentError(404, 'NOT_FOUND', 'resume not found');
   // feat/resume-standard: coachChatV2 on → the agent's saves are held to the resume standard (off: observed only)
-  await require('../resumeStandard').enforceForUser(doc, userId, 'coach');
+  if (strict) await require('../resumeStandard').enforceForUser(doc, userId, 'coach');
   let session = await Session.findOne({ user: userId, resume: resumeId });
   if (!session) session = new Session({ user: userId, resume: resumeId, messages: [], state: {} });
   if (!session.agent || typeof session.agent !== 'object') session.agent = { steps: [], turns: 0, failures: 0, working: null, summary: '', pending: null };
@@ -53,7 +55,7 @@ const scoreOf = (plain) => require('../../utils/resumeScoreV4').scoreV4(plain);
 const agentMessages = (session) => list(session.messages).filter((m) => m && m.agent).slice(-60);
 
 async function start(userId, resumeId, { v2 = false } = {}) {
-  const { doc, session } = await load(userId, resumeId);
+  const { doc, session } = await load(userId, resumeId, { strict: v2 });
   if (!agentMessages(session).length) {
     session.messages.push({ from: 'tdc', agent: true, text: HELLO, at: new Date() });
     session.markModified('messages'); session.markModified('agent');
@@ -104,7 +106,7 @@ async function finish({ doc, session }, out, meMsg) {
 }
 
 async function say(userId, resumeId, { text, input, v2 = false } = {}) {
-  const ctx = await load(userId, resumeId);
+  const ctx = await load(userId, resumeId, { strict: v2 });
   if (v2) return sayV2(ctx, { text, input });
   const { doc, session } = ctx;
   let out;
@@ -123,21 +125,21 @@ async function say(userId, resumeId, { text, input, v2 = false } = {}) {
   return finish(ctx, out, me);
 }
 
-async function choose(userId, resumeId, choice) {
-  const ctx = await load(userId, resumeId);
+async function choose(userId, resumeId, choice, { strict = false } = {}) {
+  const ctx = await load(userId, resumeId, { strict });
   const out = await A.runChoice({ resume: plainOf(ctx.doc), agent: ctx.session.agent, choice });
   const label = (Tl.buttonsOf(ctx.session.agent.pending).find((b) => b.value === choice.value) || {}).label || String(choice.value);
   return finish(ctx, out, { from: 'me', agent: true, text: label, tap: true, at: new Date() });
 }
 
-async function skill(userId, resumeId, name) {
-  const ctx = await load(userId, resumeId);
+async function skill(userId, resumeId, name, { strict = false } = {}) {
+  const ctx = await load(userId, resumeId, { strict });
   const out = await A.runSkill({ resume: plainOf(ctx.doc), agent: ctx.session.agent, skill: str(name) });
   return finish(ctx, out, { from: 'me', agent: true, text: str(name), tap: true, at: new Date() });
 }
 
-async function undo(userId, resumeId, { turn, force } = {}) {
-  const { doc, session } = await load(userId, resumeId);
+async function undo(userId, resumeId, { turn, force, strict = false } = {}) {
+  const { doc, session } = await load(userId, resumeId, { strict });
   const t = Number(turn);
   const steps = list(session.agent.steps).filter((s) => s.turn === t);
   if (!steps.length) throw new A.AgentError(404, 'NOTHING_TO_UNDO', 'that change can\'t be undone any more.');
@@ -155,10 +157,10 @@ async function undo(userId, resumeId, { turn, force } = {}) {
 }
 
 // the student's own edit of an entry from the changes card: the title and the lines (English guard on save; max 4)
-async function edit(userId, resumeId, { field, entryId, title, bullets } = {}) {
+async function edit(userId, resumeId, { field, entryId, title, bullets, strict = false } = {}) {
   const f = Tl.FIELD[field] || null;
   if (!f) throw new A.AgentError(400, 'BAD_FIELD', 'pick a section');
-  const { doc } = await load(userId, resumeId);
+  const { doc } = await load(userId, resumeId, { strict });
   const arr = doc[f];
   const e = list(arr).find((x) => String(x._id) === String(entryId));
   if (!e) throw new A.AgentError(404, 'ENTRY_GONE', 'that entry isn\'t on your resume any more');
@@ -220,7 +222,7 @@ async function sayV2({ doc, session }, { text, input }) {
 // replace (Batch 4): { itemId: skill name on the resume } for an accepted skill at the 15-skill cap: that skill comes off
 // in the same save (the student picked "replace weakest"; nothing is ever dropped without the tap). Undo puts it back.
 async function confirm(userId, resumeId, { accept = [], reject = [], replace = {} } = {}) {
-  const { doc, session } = await load(userId, resumeId);
+  const { doc, session } = await load(userId, resumeId, { strict: true }); // only a v2 app reaches confirm
   const st = stateOf(session);
   const ids = new Set(st.items.map((x) => String(x.id)));
   const yes = list(accept).map(String).filter((id) => ids.has(id));
