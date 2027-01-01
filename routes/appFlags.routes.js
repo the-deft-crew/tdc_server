@@ -42,16 +42,19 @@ router.get('/flags/me', auth, (req, res) => {
 });
 
 // ---------- app version policy (feat/app-version-policy) ----------
-// GET /api/app/version-policy → { minimum, recommended, message, stores: { android, ios }, updatedAt }   public
-// The app shows "update required" below minimum and a banner below recommended (empty: nothing).
+// GET /api/app/version-policy[?platform=android|ios] → { enabled, platform, minimum, recommended, message, message_en,
+//   message_roman_ur, stores: { android, ios }, updatedAt }   public
+// The app shows "update required" below minimum and a banner below recommended (empty: nothing). feat/app-version-v2:
+// ?platform picks that store's versions; without it (apps before v2) the shared ones; switched off: both empty.
 router.get('/version-policy', async (req, res) => {
   try {
     res.set('Cache-Control', 'public, max-age=60');
-    res.json(await require('../services/appVersion').policy());
+    res.json(await require('../services/appVersion').policy({ platform: req.query.platform }));
   } catch (err) {
     console.error('[app/version-policy]', err?.message || err);
     // never block the app on a server problem: no policy = no screen, no banner
-    res.json({ minimum: '', recommended: '', message: '', stores: require('../services/appVersion').STORES, updatedAt: null });
+    const av = require('../services/appVersion');
+    res.json({ enabled: true, platform: av.platformOf(req.query.platform), minimum: '', recommended: '', message: '', message_en: '', message_roman_ur: '', stores: av.STORES, updatedAt: null });
   }
 });
 
