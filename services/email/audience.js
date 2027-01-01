@@ -12,13 +12,17 @@
 //            (excludePushedToday is push only)
 //   people   picked accounts of any of those roles (up to 2,000); a suspended / banned / deactivated one is left out
 //   emails   pasted addresses, accounts or not (up to 2,000; one per line, or separated by commas / spaces)
-// "news" leaves out addresses that unsubscribed (models/EmailSuppression.js); "important" doesn't.
+//   install  { segment: come_back | get_app }: the app-install reminder (services/email/install.js)
+// "news" leaves out addresses that unsubscribed (models/EmailSuppression.js); "important" doesn't. Every kind leaves
+// out addresses that bounced or complained (Resend's webhook): counted as "bounced".
 // Counts only leave this file, except searchPeople (the admin picks people by name; admins see accounts already).
 const mongoose = require("mongoose");
 const pushAudience = require("../push/audience");
 
 const USER_TYPES = ["student", "brand", "employee", "organizer", "traveler"];
-const MODES = ["filters", "people", "emails"];
+const MODES = ["filters", "people", "emails", "install"];
+const SEGMENTS = ["come_back", "get_app"];
+const HARD = ["bounce", "complaint"];
 const MAX_LIST = 2000;
 const EMAIL_RE = /^[^\s@<>(),;:"'\\[\]]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
 const OUT = ["suspended", "banned", "deactivated"];
@@ -72,6 +76,10 @@ function cleanAudience(raw = {}) {
   const mode = raw.mode || "filters";
   if (!MODES.includes(mode)) throw bad(`audience.mode must be one of: ${MODES.join(", ")}.`);
   const out = { mode, filters: {}, userIds: [], emails: [] };
+  if (mode === "install") {
+    if (!SEGMENTS.includes(raw.segment)) throw bad(`audience.segment must be one of: ${SEGMENTS.join(", ")}.`);
+    out.segment = raw.segment;
+  }
   if (mode === "filters") out.filters = cleanFilters(raw.filters || {});
   if (mode === "people") {
     const ids = Array.isArray(raw.userIds) ? raw.userIds : [];
@@ -84,7 +92,8 @@ function cleanAudience(raw = {}) {
 }
 
 /** the Mongo filter on User for filters / people mode (people with an e-mail, not suspended / banned / closed) */
-async function userQuery(a, { now = new Date() } = {}) {
+async function userQuery(a, { now = new Date(), verifiedOnly = false } = {}) {
+  if (a.mode === "install") return require("./install").userQuery(a.segment, { now });
   if (a.mode === "people") {
     return { $and: [{ _id: { $in: a.userIds.map(oid) } }, { role: { $in: USER_TYPES } }, { accountStatus: { $nin: OUT } }] };
   }
@@ -95,29 +104,40 @@ async function userQuery(a, { now = new Date() } = {}) {
     if (groups.length !== includeGroupIds.length) throw bad("a group in includeGroupIds doesn't exist.");
     q.$and.push({ $or: groups.map(pushAudience.groupFilter) });
   }
+  if (verifiedOnly) q.$and.push(VERIFIED);
   return q;
 }
 const HAS_EMAIL = { email: { $type: "string", $regex: /@/ } };
+// the sign-up code was entered (accounts from before e-mail codes have no field: counted as verified)
+const VERIFIED = { emailVerified: { $ne: false } };
 
+/** → { unsub: addresses that unsubscribed (news only), hard: bounced / complained (every kind) } */
 async function suppressedOf(emails) {
-  if (!emails.length) return new Set();
-  const rows = await model("EmailSuppression", "EmailSuppression").find({ _id: { $in: emails } }).select("_id").lean();
-  return new Set(rows.map((r) => r._id));
+  const out = { unsub: new Set(), hard: new Set() };
+  if (!emails.length) return out;
+  const rows = await model("EmailSuppression", "EmailSuppression").find({ _id: { $in: emails } }).select("_id source").lean();
+  for (const r of rows) (HARD.includes(r.source) ? out.hard : out.unsub).add(r._id);
+  return out;
 }
 
-async function count(raw, { kind = "news", now = new Date(), batch = 2000 } = {}) {
+async function count(raw, { kind = "news", now = new Date(), batch = 2000, verifiedOnly = false } = {}) {
   const a = cleanAudience(raw);
-  const out = { mode: a.mode, total: 0, withEmail: 0, noEmail: 0, unsubscribed: 0, sendable: 0 };
+  const out = { mode: a.mode, total: 0, withEmail: 0, noEmail: 0, unsubscribed: 0, bounced: 0, sendable: 0 };
   const news = kind !== "important";
+  const tally = async (emails) => {
+    const s = await suppressedOf(emails);
+    out.bounced += s.hard.size;
+    if (news) out.unsubscribed += s.unsub.size;
+  };
   if (a.mode === "emails") {
     out.total = out.withEmail = a.emails.length;
-    if (news) out.unsubscribed = (await suppressedOf(a.emails)).size;
+    await tally(a.emails);
     // fix/email-campaign-safety: addresses that aren't a tdc account (news needs their consent)
     const known = a.emails.length ? await model("User", "User").countDocuments({ email: { $in: a.emails } }) : 0;
     out.nonAccounts = Math.max(0, a.emails.length - known);
   } else {
     const User = model("User", "User");
-    const q = await userQuery(a, { now });
+    const q = await userQuery(a, { now, verifiedOnly });
     out.total = await User.countDocuments(q);
     const seen = new Set();
     let last = null;
@@ -128,25 +148,25 @@ async function count(raw, { kind = "news", now = new Date(), batch = 2000 } = {}
       const emails = page.map((u) => norm(u.email)).filter((e) => isEmail(e) && !seen.has(e));
       emails.forEach((e) => seen.add(e));
       out.withEmail += emails.length;
-      if (news) out.unsubscribed += (await suppressedOf(emails)).size;
+      await tally(emails);
       if (page.length < batch) break;
     }
     out.noEmail = Math.max(0, out.total - out.withEmail);
   }
-  out.sendable = Math.max(0, out.withEmail - out.unsubscribed);
+  out.sendable = Math.max(0, out.withEmail - out.unsubscribed - out.bounced);
   out.dailyLimit = campaignLimit();
   out.days = out.dailyLimit > 0 ? Math.ceil(out.sendable / out.dailyLimit) : null;
   return out;
 }
 
 const firstName = (u) => String(u?.name || "").trim().split(/\s+/)[0] || "";
-/** one page of recipients; suppressed ones (news) come back as skipped, not in rows */
+/** one page of recipients; unsubscribed (news) and bounced (any kind) come back as skipped, not in rows */
 async function recipients(a, { kind = "news", after = null, limit = 1000, now = new Date() } = {}) {
   const news = kind !== "important";
   let rows = [];
   let last = after;
   let done = true;
-  const skipped = { unsubscribed: 0, no_email: 0 };
+  const skipped = { unsubscribed: 0, no_email: 0, bounced: 0 };
   if (a.mode === "emails") {
     const accounts = await model("User", "User").find({ email: { $in: a.emails } }).select("_id email name universityName city").lean();
     const byEmail = new Map(accounts.map((u) => [norm(u.email), u]));
@@ -163,10 +183,12 @@ async function recipients(a, { kind = "news", after = null, limit = 1000, now = 
       rows.push({ email: e, user: u._id, firstName: firstName(u), university: u.universityName || "", city: u.city || "" });
     }
   }
+  const sup = await suppressedOf(rows.map((r) => r.email));
+  skipped.bounced = rows.filter((r) => sup.hard.has(r.email)).length;
+  rows = rows.filter((r) => !sup.hard.has(r.email));
   if (news) {
-    const sup = await suppressedOf(rows.map((r) => r.email));
-    skipped.unsubscribed = rows.filter((r) => sup.has(r.email)).length;
-    rows = rows.filter((r) => !sup.has(r.email));
+    skipped.unsubscribed = rows.filter((r) => sup.unsub.has(r.email)).length;
+    rows = rows.filter((r) => !sup.unsub.has(r.email));
   }
   return { rows, last, done, skipped };
 }
@@ -192,4 +214,4 @@ async function describePeople(ids) {
   return rows.map((u) => ({ _id: u._id, label: label(u), role: u.role, email: u.email || "", university: u.universityName || "" }));
 }
 
-module.exports = { cleanAudience, cleanFilters, parseEmails, count, recipients, searchPeople, describePeople, userQuery, campaignLimit, isEmail, USER_TYPES, MODES, MAX_LIST };
+module.exports = { cleanAudience, cleanFilters, parseEmails, count, recipients, searchPeople, describePeople, userQuery, suppressedOf, campaignLimit, isEmail, USER_TYPES, MODES, SEGMENTS, HARD, MAX_LIST };

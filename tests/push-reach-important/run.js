@@ -73,7 +73,8 @@ const PERSONAL = /Dee|Nora|Olly|Nina|Dan|Pat|Sam|Ada|Ali|Chai|Book|ExponentPushT
   const imp = r.json;
   check("count: a student who already had today's push is over the cap for a normal campaign", normal?.notReachable?.overCap === 1, JSON.stringify(normal));
   check("…but reachable for an important one", imp?.notReachable?.overCap === 0 && imp.reachable === normal.reachable + 1, `${normal?.reachable} → ${imp?.reachable}`);
-  check("…old build, no token and notifications off stay unreachable either way", imp.notReachable.noToken === 1 && imp.notReachable.otherProject === 1 && imp.notReachable.pushOff === 1);
+  // feat/app-install-reach: the old build (112506b0) is reachable by default (PUSH_REACH_OLD_BUILD)
+  check("…no token and notifications off stay unreachable either way; the old build counts as reachable", imp.notReachable.noToken === 1 && imp.notReachable.otherProject === 0 && imp.reachableByProject.oldBuild === 1 && imp.notReachable.pushOff === 1, JSON.stringify(imp));
 
   r = await call("POST", B, { tok: T.A, body: draft({ important: true }) });
   check("a draft can be marked important", r.status === 201 && r.json?.important === true, `${r.status} ${r.text.slice(0, 160)}`);
@@ -85,7 +86,7 @@ const PERSONAL = /Dee|Nora|Olly|Nina|Dan|Pat|Sam|Ada|Ali|Chai|Book|ExponentPushT
   check("a small normal campaign: approved at once", r.status === 200 && r.json?.status === "approved", `${r.status} ${r.json?.status}`);
   r = await call("POST", `${B}/${impId}/submit`, { tok: T.A, body: {} });
   check("a small important campaign: waits for a second admin", r.status === 200 && r.json?.status === "pending_approval" && r.json.approval?.required === true, `${r.status} ${r.json?.status}`);
-  check("…counted with the caps skipped (Sam, Dee, Nora + Pat = 4; a normal one: 3)", r.json?.reachableAtSubmit === 4 && normal.reachable === 3, String(r.json?.reachableAtSubmit));
+  check("…counted with the caps skipped (Sam, Dee, Nora, the old build + Pat = 5; a normal one: 4)", r.json?.reachableAtSubmit === 5 && normal.reachable === 4, String(r.json?.reachableAtSubmit));
   r = await call("POST", `${B}/${impId}/approve`, { tok: T.A, body: {} });
   check("…whoever submitted it can't approve it", r.status === 403);
   r = await call("PUT", `${B}/${impId}`, { tok: T.A, body: { important: false } });

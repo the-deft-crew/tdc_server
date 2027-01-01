@@ -118,8 +118,11 @@ async function sendSome(c, now, { send, sleep, clock }) {
   const rows = await Send.find({ campaign: c._id, status: "queued" }).sort({ _id: 1 }).limit(allowance).lean();
   // a claimed row goes back to the queue when nothing was sent (quota, reserve, no provider, a retry)
   const release = (row, extra = {}) => Send.updateOne({ _id: row._id, status: "sending" }, { $set: { status: "queued", claimedAt: null }, ...extra });
-  // unsubscribed after the list was made (news): skipped, never sent
-  const sup = c.kind === "important" ? new Set() : new Set((await model("EmailSuppression", "EmailSuppression").find({ _id: { $in: rows.map((r) => r.email) } }).select("_id").lean()).map((x) => x._id));
+  // unsubscribed after the list was made (news), bounced / complained (any kind), or, for the app reminder, the app
+  // is on the phone now: skipped, never sent (feat/app-install-reach)
+  const sup = await audience.suppressedOf(rows.map((r) => r.email));
+  const installed = c.purpose === "app_install" ? await require("./install").withApp(rows.map((r) => r.user)) : new Set();
+  const skipOf = (row) => sup.hard.has(row.email) ? "bounced" : c.kind !== "important" && sup.unsub.has(row.email) ? "unsubscribed" : row.user && installed.has(String(row.user)) ? "installed" : null;
   const started = clock();
   let streak = 0;
   for (let i = 0; i < rows.length; i += 1) {
@@ -129,9 +132,10 @@ async function sendSome(c, now, { send, sleep, clock }) {
       if (fresh?.status !== "sending") { out.stopped = fresh?.status || "gone"; return out; }
     }
     if (clock() - started > TIME_BUDGET_MS) break;
-    if (sup.has(row.email)) {
-      await Send.updateOne({ _id: row._id, status: "queued" }, { $set: { status: "skipped", reason: "unsubscribed" } });
-      await Campaign.updateOne({ _id: c._id }, { $inc: { "counts.skipped.unsubscribed": 1 } });
+    const skip = skipOf(row);
+    if (skip) {
+      await Send.updateOne({ _id: row._id, status: "queued" }, { $set: { status: "skipped", reason: skip } });
+      await Campaign.updateOne({ _id: c._id }, { $inc: { [`counts.skipped.${skip}`]: 1 } });
       continue;
     }
     // the claim: only one server sends this row

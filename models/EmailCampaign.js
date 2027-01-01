@@ -9,13 +9,16 @@
 //            includeGroupIds (only these voucher groups): services/email/audience.js
 //   people   picked accounts (any role: students, brands, employers…), up to 2,000
 //   emails   pasted addresses (accounts or not), up to 2,000
+//   install  feat/app-install-reach: students with a verified address and no app on the phone, in one segment
+//            (come_back: had the app once; get_app: never had it); purpose "app_install" (services/email/install.js)
 // The recipients are written once, when sending starts (models/EmailCampaignSend.js), so the counts never change
 // half way and a restart never e-mails anyone twice. waitUntil: the day's campaign allowance is used up (next UTC day).
 const mongoose = require("mongoose");
 
 const STATUSES = ["draft", "scheduled", "preparing", "sending", "paused", "sent", "cancelled", "failed"];
 const KINDS = ["news", "important"];
-const MODES = ["filters", "people", "emails"];
+const MODES = ["filters", "people", "emails", "install"];
+const PURPOSES = ["", "app_install"];
 const id = mongoose.Schema.Types.ObjectId;
 
 const schema = new mongoose.Schema(
@@ -27,7 +30,9 @@ const schema = new mongoose.Schema(
       filters: { type: mongoose.Schema.Types.Mixed, default: {} },
       userIds: { type: [id], default: [] },
       emails: { type: [String], default: [] },
+      segment: { type: String, default: "" }, // install mode: come_back / get_app
     },
+    purpose: { type: String, enum: PURPOSES, default: "", index: true },
     // the message (services/email/template.js): placed into the tdc e-mail; no raw HTML
     subject: { type: String, default: "", maxlength: 120 },
     preheader: { type: String, default: "", maxlength: 140 },
@@ -71,5 +76,6 @@ schema.index({ createdAt: -1 });
 schema.statics.STATUSES = STATUSES;
 schema.statics.KINDS = KINDS;
 schema.statics.MODES = MODES;
+schema.statics.PURPOSES = PURPOSES;
 
 module.exports = mongoose.models.EmailCampaign || mongoose.model("EmailCampaign", schema);
