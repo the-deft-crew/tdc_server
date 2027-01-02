@@ -227,14 +227,19 @@ const sup = (email) => store("EmailSuppression").find((s) => s._id === email);
 
   console.log("── installed after a reminder (save-token)");
   const conv = () => store("InstallReminderConversion");
+  const settle = () => new Promise((res) => setTimeout(res, 100)); // the install note runs after the save answers
   r = await call("PUT", "/api/notification/save-token", { tok: token(U.APP, "student"), body: { token: "ExponentPushToken[app2]", platform: "android", projectId: D14 } });
+  await settle();
   check("a student who was never reminded: no record", r.status === 200 && conv().length === 0, r.text);
   r = await call("PUT", "/api/notification/save-token", { tok: T.S, body: { token: "not-a-push-token", platform: "android" } });
+  await settle();
   check("Sara saves a broken token: no record", r.status === 200 && conv().length === 0);
   r = await call("PUT", "/api/notification/save-token", { tok: T.S, body: { token: "ExponentPushToken[sara1]", platform: "android", projectId: D14 } });
+  await settle();
   const c1 = conv()[0];
   check("Sara installs after her reminder: one record (segment, the reminder, how many)", r.status === 200 && conv().length === 1 && String(c1._id) === String(U.CB1) && c1.segment === "come_back" && String(c1.campaign) === String(cb._id) && c1.reminders === 1, JSON.stringify(c1));
   await call("PUT", "/api/notification/save-token", { tok: T.S, body: { token: "ExponentPushToken[sara1]", platform: "android", projectId: D14 } });
+  await settle();
   check("…opening the app again: still one", conv().length === 1);
   r = await call("GET", `${B}/install/summary`, { tok: T.SU });
   check("the summary: 1 installed after a come-back reminder", r.json.segments.come_back.installedAfterReminder === 1 && r.json.segments.get_app.installedAfterReminder === 0);
@@ -243,13 +248,14 @@ const sup = (email) => store("EmailSuppression").find((s) => s._id === email);
   r = await call("POST", `${B}/campaigns`, { tok: T.SU, body: { name: "plain", kind: "news", audience: { mode: "emails", emails: ["fine.one@mailbox.test"] } } });
   check("a normal campaign has no purpose", r.status === 201 && r.json.purpose === "", r.text.slice(0, 200));
 
-  console.log("── the audit: push security");
+  console.log("── the audit: push security (info only)");
+  const NOTE = (n) => `note: Pushes work now. Add ${n} in Railway before turning on Enhanced Push Security.`;
   const none = audit.securityLines({ "112506b0": null, d14cdf3a: null }).join("\n");
-  check("no token for either project: a warning for each, naming the variable", (none.match(/WARNING/g) || []).length === 2 && none.includes("EXPO_ACCESS_TOKEN_112506B0") && none.includes("EXPO_ACCESS_TOKEN_D14CDF3A"), none);
+  check("no token for either project: an info note for each, naming the variable; no WARNING", none.includes(`112506b0: ${NOTE("EXPO_ACCESS_TOKEN_112506B0")}`) && none.includes(`d14cdf3a: ${NOTE("EXPO_ACCESS_TOKEN_D14CDF3A")}`) && !/WARNING/.test(none) && /info only: nothing is blocked/.test(none), none);
   const one = audit.securityLines({ "112506b0": null, d14cdf3a: "EXPO_ACCESS_TOKEN_D14CDF3A" }).join("\n");
-  check("d14 set: only 112506b0 warns; the set one says which name", (one.match(/WARNING/g) || []).length === 1 && /WARNING: no EXPO_ACCESS_TOKEN\* is set for project 112506b0/.test(one) && one.includes("d14cdf3a: set (EXPO_ACCESS_TOKEN_D14CDF3A)"), one);
+  check("d14 set: 'token set (NAME)'; only 112506b0 has the note", one.includes("d14cdf3a: token set (EXPO_ACCESS_TOKEN_D14CDF3A)") && (one.match(/note:/g) || []).length === 1 && one.includes(NOTE("EXPO_ACCESS_TOKEN_112506B0")), one);
   const both = audit.securityLines({ "112506b0": "EXPO_ACCESS_TOKEN", d14cdf3a: "EXPO_ACCESS_TOKEN" }).join("\n");
-  check("both covered (the shared one): no warning", !/WARNING/.test(both), both);
+  check("both covered (the shared one): no note", !/note:/.test(both) && (both.match(/token set \(EXPO_ACCESS_TOKEN\)/g) || []).length === 2, both);
   check("no sendConfig: no lines", audit.securityLines(undefined).length === 0);
 
   wserver.close();

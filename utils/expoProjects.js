@@ -236,13 +236,17 @@ async function getReceipts(ids, projectOfId = {}) {
   return out;
 }
 
-// feat/app-install-reach: is an access token set for each project? Names only, never a value. With Enhanced Push
-// Security on, a project without one can't be sent to.
+// feat/app-install-reach: is an access token set for each project? Names only, never a value.
+// fix/push-token-diagnosis: informational only (nothing reads it to block a send). Pushes work without a token while
+// Enhanced Push Security is off; a project without one gets a note, a project with one shows "token set" (the NAME).
+const noteFor = (envToSet) => `Pushes work now. Add ${envToSet} in Railway before turning on Enhanced Push Security.`;
 function security() {
-  const projects = PROJECTS.map((p) => ({ project: short(p.id), name: p.name, tokenEnv: tokenSource(p.id), envToSet: envName(p.id) }));
-  const warnings = projects.filter((p) => !p.tokenEnv).map((p) =>
-    `no Expo access token for project ${p.project} (${p.name}): set ${p.envToSet} (or EXPO_ACCESS_TOKEN) in Railway. Without it pushes to these phones fail once Enhanced Push Security is on.`);
-  return { projects, warnings };
+  const projects = PROJECTS.map((p) => {
+    const tokenEnv = tokenSource(p.id);
+    return { project: short(p.id), name: p.name, tokenEnv, tokenSet: !!tokenEnv, envToSet: envName(p.id) };
+  });
+  const notes = projects.filter((p) => !p.tokenSet).map((p) => ({ project: p.project, text: noteFor(p.envToSet) }));
+  return { projects, notes, warnings: [] };
 }
 
 const projectOfEntries = (entries) =>
@@ -254,6 +258,7 @@ module.exports = {
   envName,
   tokenSource,
   security,
+  noteFor,
   projectFromExperience,
   sendByProject,
   getReceipts,

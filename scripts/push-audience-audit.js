@@ -25,14 +25,15 @@ const rows = (o, keys, labels = {}) => ORDER(o || {}, keys).map(([k, v]) => `   
 const sendLine = (name) => name === "EXPO_ACCESS_TOKEN" ? "only the shared fallback (EXPO_ACCESS_TOKEN is set)"
   : name ? `yes (${name} is set)` : "no access token set: Expo accepts the send only while Enhanced Push Security is off";
 
-// feat/app-install-reach: a warning for each project without an Expo access token (variable names only, never a value)
+// feat/app-install-reach: each project's Expo access token (variable names only, never a value)
+// fix/push-token-diagnosis: informational: "token set (NAME)", or a note that pushes work now and which variable to add
+// before Enhanced Push Security is turned on
 const PROJECT_ENV = { d14cdf3a: "EXPO_ACCESS_TOKEN_D14CDF3A", "112506b0": "EXPO_ACCESS_TOKEN_112506B0" };
 function securityLines(cfg) {
   if (!cfg) return [];
-  const missing = Object.keys(PROJECT_ENV).filter((p) => p in cfg && !cfg[p]);
-  return ["", "push security (Expo access tokens)",
-    ...Object.keys(PROJECT_ENV).filter((p) => p in cfg).map((p) => `  ${p}: ${cfg[p] ? `set (${cfg[p]})` : "not set"}`),
-    ...missing.map((p) => `  WARNING: no EXPO_ACCESS_TOKEN* is set for project ${p}: set ${PROJECT_ENV[p]} (or EXPO_ACCESS_TOKEN) in Railway. Without it, pushes to these phones fail once Enhanced Push Security is on.`)];
+  const { noteFor } = require("../utils/expoProjects");
+  return ["", "push security (Expo access tokens, info only: nothing is blocked)",
+    ...Object.keys(PROJECT_ENV).filter((p) => p in cfg).map((p) => `  ${p}: ${cfg[p] ? `token set (${cfg[p]})` : `note: ${noteFor(PROJECT_ENV[p])}`}`)];
 }
 
 function format(r) {

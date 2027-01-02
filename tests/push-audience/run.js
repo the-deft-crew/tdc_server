@@ -145,13 +145,14 @@ const ACTIVE_STUDENTS = Object.keys(S).length; // the plain student + all of S b
   check("PUSH_REACH_OLD_BUILD=on: included", (await count({})).json.oldBuildIncluded === true);
   delete process.env.PUSH_REACH_OLD_BUILD;
   // push security: each project's access token set or not, by NAME only
-  check("push security: no token set → a warning per project, naming the variable to set", c.pushSecurity?.warnings?.length === 2 && c.pushSecurity.warnings.some((w) => w.includes("EXPO_ACCESS_TOKEN_D14CDF3A")) && c.pushSecurity.warnings.some((w) => w.includes("EXPO_ACCESS_TOKEN_112506B0")), JSON.stringify(c.pushSecurity));
+  const NOTE = (n) => `Pushes work now. Add ${n} in Railway before turning on Enhanced Push Security.`;
+  check("push security: no token set → an info note per project, naming the variable; no warnings", c.pushSecurity?.warnings?.length === 0 && c.pushSecurity.notes?.length === 2 && c.pushSecurity.notes.some((n) => n.project === "d14cdf3a" && n.text === NOTE("EXPO_ACCESS_TOKEN_D14CDF3A")) && c.pushSecurity.notes.some((n) => n.project === "112506b0" && n.text === NOTE("EXPO_ACCESS_TOKEN_112506B0")) && c.pushSecurity.projects.every((p) => p.tokenSet === false), JSON.stringify(c.pushSecurity));
   process.env.EXPO_ACCESS_TOKEN_D14CDF3A = "fake-secret-value-d14";
   let sec = (await count({})).json.pushSecurity;
-  check("…the d14 token set: only the old build warns; the value is never in the answer", sec.warnings.length === 1 && sec.warnings[0].includes("112506b0") && sec.projects.find((p) => p.project === "d14cdf3a").tokenEnv === "EXPO_ACCESS_TOKEN_D14CDF3A" && !JSON.stringify(sec).includes("fake-secret"), JSON.stringify(sec));
+  check("…the d14 token set: tokenSet + its NAME; only the old build has a note; the value is never in the answer", sec.notes.length === 1 && sec.notes[0].project === "112506b0" && sec.projects.find((p) => p.project === "d14cdf3a").tokenSet === true && sec.projects.find((p) => p.project === "d14cdf3a").tokenEnv === "EXPO_ACCESS_TOKEN_D14CDF3A" && !JSON.stringify(sec).includes("fake-secret"), JSON.stringify(sec));
   process.env.EXPO_ACCESS_TOKEN = "fake-secret-shared";
   sec = (await count({})).json.pushSecurity;
-  check("…the shared fallback set: no warning (the old build uses EXPO_ACCESS_TOKEN)", sec.warnings.length === 0 && sec.projects.find((p) => p.project === "112506b0").tokenEnv === "EXPO_ACCESS_TOKEN" && !JSON.stringify(sec).includes("fake-secret"), JSON.stringify(sec));
+  check("…the shared fallback set: no note (the old build uses EXPO_ACCESS_TOKEN)", sec.notes.length === 0 && sec.projects.find((p) => p.project === "112506b0").tokenEnv === "EXPO_ACCESS_TOKEN" && !JSON.stringify(sec).includes("fake-secret"), JSON.stringify(sec));
   delete process.env.EXPO_ACCESS_TOKEN_D14CDF3A; delete process.env.EXPO_ACCESS_TOKEN;
   // reachable by e-mail, same filters, only when asked
   check("no e-mail count unless asked", c.email === undefined);
