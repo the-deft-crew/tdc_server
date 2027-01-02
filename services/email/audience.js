@@ -12,7 +12,8 @@
 //            (excludePushedToday is push only)
 //   people   picked accounts of any of those roles (up to 2,000); a suspended / banned / deactivated one is left out
 //   emails   pasted addresses, accounts or not (up to 2,000; one per line, or separated by commas / spaces)
-//   install  { segment: come_back | get_app }: the app-install reminder (services/email/install.js)
+//   install  { segment: come_back | get_app }: the app-install reminder (services/email/install.js); feat/not-on-app:
+//            { segment: come_back | get_app | logged_out, userIds }: only the picked students, same rules
 // "news" leaves out addresses that unsubscribed (models/EmailSuppression.js); "important" doesn't. Every kind leaves
 // out addresses that bounced or complained (Resend's webhook): counted as "bounced".
 // Counts only leave this file, except searchPeople (the admin picks people by name; admins see accounts already).
@@ -77,8 +78,14 @@ function cleanAudience(raw = {}) {
   if (!MODES.includes(mode)) throw bad(`audience.mode must be one of: ${MODES.join(", ")}.`);
   const out = { mode, filters: {}, userIds: [], emails: [] };
   if (mode === "install") {
-    if (!SEGMENTS.includes(raw.segment)) throw bad(`audience.segment must be one of: ${SEGMENTS.join(", ")}.`);
+    // feat/not-on-app: picked students (userIds) may use the logged_out copy too
+    const COPIES = require("./install").COPIES;
+    const ids = Array.isArray(raw.userIds) ? raw.userIds : [];
+    if (ids.length > MAX_LIST) throw bad(`At most ${MAX_LIST} people.`);
+    for (const id of ids) if (!isId(id)) throw bad("userIds: not an account id.");
+    if (!COPIES.includes(raw.segment) || (!ids.length && !SEGMENTS.includes(raw.segment))) throw bad(`audience.segment must be one of: ${(ids.length ? COPIES : SEGMENTS).join(", ")}.`);
     out.segment = raw.segment;
+    out.userIds = [...new Set(ids.map(String))];
   }
   if (mode === "filters") out.filters = cleanFilters(raw.filters || {});
   if (mode === "people") {
@@ -93,7 +100,7 @@ function cleanAudience(raw = {}) {
 
 /** the Mongo filter on User for filters / people mode (people with an e-mail, not suspended / banned / closed) */
 async function userQuery(a, { now = new Date(), verifiedOnly = false } = {}) {
-  if (a.mode === "install") return require("./install").userQuery(a.segment, { now });
+  if (a.mode === "install") return require("./install").userQuery(a.segment, { now, userIds: a.userIds?.length ? a.userIds : null });
   if (a.mode === "people") {
     return { $and: [{ _id: { $in: a.userIds.map(oid) } }, { role: { $in: USER_TYPES } }, { accountStatus: { $nin: OUT } }] };
   }

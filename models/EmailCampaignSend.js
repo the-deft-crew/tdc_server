@@ -21,10 +21,13 @@ const schema = new mongoose.Schema({
   providerId: { type: String, default: "" },
   tries: { type: Number, default: 0 },
   sentAt: { type: Date, default: null },
+  // feat/not-on-app: the first open Resend reported (email.opened webhook, matched by providerId; needs open tracking)
+  openedAt: { type: Date, default: null },
   createdAt: { type: Date, default: Date.now },
 });
 schema.index({ campaign: 1, email: 1 }, { unique: true });
 schema.index({ campaign: 1, status: 1, _id: 1 });
+schema.index({ providerId: 1 }, { partialFilterExpression: { providerId: { $type: "string", $gt: "" } } });
 schema.index({ createdAt: 1 }, { expireAfterSeconds: 180 * 24 * 3600 });
 
 module.exports = mongoose.models.EmailCampaignSend || mongoose.model("EmailCampaignSend", schema);

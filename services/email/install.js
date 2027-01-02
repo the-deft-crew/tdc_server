@@ -6,7 +6,9 @@
 // Rules: at most MAX_REMINDERS sent per student, at least GAP_DAYS apart (a reminder still queued counts as recent);
 // stops once the app is installed (the job skips them: "installed"); news kind, so unsubscribed and bounced addresses
 // are skipped and MAIL_CAMPAIGN_DAILY_LIMIT applies (services/email/campaignJob.js).
-//   userQuery(segment, { now })  the User filter for audience { mode: "install", segment }
+//   userQuery(segment, { now, userIds })  the User filter for audience { mode: "install", segment[, userIds] }
+//                feat/not-on-app: with userIds (students picked on the push page's "not on app" tab) only those, with
+//                the same rules; segment then only picks the copy (COPIES: come_back, get_app, logged_out)
 //   summary({ now })             counts per segment for the portal (never an address)
 //   preset(segment)              the subject / heading / body the owner approved
 //   noteInstalled(userId)        save-token: records a conversion once, only for a reminded student
@@ -17,6 +19,8 @@ const GAP_DAYS = 7;
 const DAY = 24 * 3600 * 1000;
 const PURPOSE = "app_install";
 const SEGMENTS = ["come_back", "get_app"];
+// feat/not-on-app: the copies a reminder can use; logged_out only for picked students (userIds)
+const COPIES = [...SEGMENTS, "logged_out"];
 const OUT = ["suspended", "banned", "deactivated"];
 const TOKEN_RE = /^Expo(nent)?PushToken\[.+\]$/;
 const NO_APP = { "pushTokens.token": { $not: TOKEN_RE } };
@@ -36,6 +40,14 @@ const PRESETS = {
     heading: "we miss you on tdc",
     body: `Hi {first_name|there}, looks like tdc isn't on your phone anymore. New Coach, deals, events and jobs are waiting.\n\n[Google Play](${PLAY}) · [App Store](${APPLE})\n\nTeam tdc`,
   },
+  // feat/not-on-app: logged out, or the phone signed in to another account
+  logged_out: {
+    name: "app reminder: log in again",
+    subject: "you're logged out of tdc",
+    preheader: "Log in again to keep getting deals, events and job replies.",
+    heading: "you're logged out of tdc",
+    body: `Hi {first_name|there}, you're logged out of the tdc app on your phone. Log in again to keep getting deals near you, campus events and replies to your job applications.\n\n[Open tdc on Google Play](${PLAY}) · [Open tdc on the App Store](${APPLE})\n\nTeam tdc`,
+  },
   get_app: {
     name: "app reminder: get the app",
     subject: "your tdc app is waiting",
@@ -45,7 +57,7 @@ const PRESETS = {
   },
 };
 function preset(segment) {
-  if (!SEGMENTS.includes(segment)) throw bad(`segment must be one of: ${SEGMENTS.join(", ")}.`);
+  if (!COPIES.includes(segment)) throw bad(`segment must be one of: ${COPIES.join(", ")}.`);
   return { ...PRESETS[segment] };
 }
 
@@ -83,10 +95,14 @@ async function classify({ now = new Date() } = {}) {
   return { seg, maxed, recent };
 }
 
-async function userQuery(segment, { now = new Date() } = {}) {
-  if (!SEGMENTS.includes(segment)) throw bad(`segment must be one of: ${SEGMENTS.join(", ")}.`);
+async function userQuery(segment, { now = new Date(), userIds = null } = {}) {
+  if (!COPIES.includes(segment)) throw bad(`segment must be one of: ${COPIES.join(", ")}.`);
+  const picked = Array.isArray(userIds) && userIds.length ? userIds.filter((x) => mongoose.isObjectIdOrHexString(x)).map((x) => new mongoose.Types.ObjectId(String(x))) : null;
+  if (!picked && !SEGMENTS.includes(segment)) throw bad(`the ${segment} copy is only for picked students (userIds).`);
   const { seg, maxed, recent } = await classify({ now });
-  const eligible = seg[segment].filter((id) => !maxed.has(String(id)) && !recent.has(String(id)));
+  // picked students: still only verified, active, without the app (base + VERIFIED below), at most 3, 7 days apart
+  const pool = picked || seg[segment];
+  const eligible = pool.filter((id) => !maxed.has(String(id)) && !recent.has(String(id)));
   return { $and: [...base(), VERIFIED, { _id: { $in: eligible } }] };
 }
 
@@ -142,4 +158,4 @@ async function withApp(userIds) {
   return new Set((await model("User", "User").find({ $and: [{ _id: { $in: ids } }, HAS_APP] }).select("_id").lean()).map((u) => String(u._id)));
 }
 
-module.exports = { userQuery, summary, preset, noteInstalled, withApp, classify, PURPOSE, SEGMENTS, MAX_REMINDERS, GAP_DAYS, PRESETS };
+module.exports = { userQuery, summary, preset, noteInstalled, withApp, classify, base, PURPOSE, SEGMENTS, COPIES, MAX_REMINDERS, GAP_DAYS, PRESETS, TOKEN_RE, VERIFIED };
