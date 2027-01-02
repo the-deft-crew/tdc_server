@@ -1565,6 +1565,17 @@
   "save_token_other_account": {
    "expo": [],
    "writes": {
+    "pushtokenremovals": [
+     {
+      "user": "640000000000000000000001",
+      "platform": "android",
+      "reason": "other_account",
+      "source": "save-token",
+      "at": "2026-12-10T08:00:00.000Z",
+      "_id": "oid1",
+      "__v": 0
+     }
+    ],
     "users": [
      {
       "_id": "640000000000000000000001",
@@ -1585,6 +1596,17 @@
   "remove_token_logout": {
    "expo": [],
    "writes": {
+    "pushtokenremovals": [
+     {
+      "user": "640000000000000000000002",
+      "platform": "android",
+      "reason": "logout",
+      "source": "logout",
+      "at": "2026-12-10T08:00:00.000Z",
+      "_id": "oid1",
+      "__v": 0
+     }
+    ],
     "users": [
      {
       "_id": "640000000000000000000002",
@@ -1633,7 +1655,20 @@
   },
   "token_problem_route": {
    "expo": [],
-   "writes": {}
+   "writes": {
+    "pushtokenproblems": [
+     {
+      "user": "640000000000000000000001",
+      "day": "2026-12-10",
+      "kind": "fetch_failed",
+      "errorType": "E_REGISTRATION_FAILED",
+      "platform": "android",
+      "_id": "oid1",
+      "at": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
   },
   "uninstall_count": {
    "expo": [],
@@ -10016,7 +10051,7 @@
     204,
     400
    ],
-   "token_problem_status": 404,
+   "token_problem_status": 200,
    "uninstall": {
     "students": 1,
     "removals": 1,
@@ -11895,6 +11930,17 @@
   "save_token_other_account": {
    "expo": [],
    "writes": {
+    "pushtokenremovals": [
+     {
+      "user": "640000000000000000000001",
+      "platform": "android",
+      "reason": "other_account",
+      "source": "save-token",
+      "at": "2026-12-10T08:00:00.000Z",
+      "_id": "oid1",
+      "__v": 0
+     }
+    ],
     "users": [
      {
       "_id": "640000000000000000000001",
@@ -11915,6 +11961,17 @@
   "remove_token_logout": {
    "expo": [],
    "writes": {
+    "pushtokenremovals": [
+     {
+      "user": "640000000000000000000002",
+      "platform": "android",
+      "reason": "logout",
+      "source": "logout",
+      "at": "2026-12-10T08:00:00.000Z",
+      "_id": "oid1",
+      "__v": 0
+     }
+    ],
     "users": [
      {
       "_id": "640000000000000000000002",
@@ -11947,7 +12004,20 @@
   },
   "token_problem_route": {
    "expo": [],
-   "writes": {}
+   "writes": {
+    "pushtokenproblems": [
+     {
+      "user": "640000000000000000000001",
+      "day": "2026-12-10",
+      "kind": "fetch_failed",
+      "errorType": "E_REGISTRATION_FAILED",
+      "platform": "android",
+      "_id": "oid1",
+      "at": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
   },
   "uninstall_count": {
    "expo": [],
@@ -20068,7 +20138,7 @@
     204,
     400
    ],
-   "token_problem_status": 404,
+   "token_problem_status": 200,
    "uninstall": {
     "students": 1,
     "removals": 1,
@@ -22640,6 +22710,17 @@
   "save_token_other_account": {
    "expo": [],
    "writes": {
+    "pushtokenremovals": [
+     {
+      "user": "640000000000000000000001",
+      "platform": "android",
+      "reason": "other_account",
+      "source": "save-token",
+      "at": "2026-12-10T08:00:00.000Z",
+      "_id": "oid1",
+      "__v": 0
+     }
+    ],
     "users": [
      {
       "_id": "640000000000000000000001",
@@ -22660,6 +22741,17 @@
   "remove_token_logout": {
    "expo": [],
    "writes": {
+    "pushtokenremovals": [
+     {
+      "user": "640000000000000000000002",
+      "platform": "android",
+      "reason": "logout",
+      "source": "logout",
+      "at": "2026-12-10T08:00:00.000Z",
+      "_id": "oid1",
+      "__v": 0
+     }
+    ],
     "users": [
      {
       "_id": "640000000000000000000002",
@@ -22708,7 +22800,20 @@
   },
   "token_problem_route": {
    "expo": [],
-   "writes": {}
+   "writes": {
+    "pushtokenproblems": [
+     {
+      "user": "640000000000000000000001",
+      "day": "2026-12-10",
+      "kind": "fetch_failed",
+      "errorType": "E_REGISTRATION_FAILED",
+      "platform": "android",
+      "_id": "oid1",
+      "at": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
   },
   "uninstall_count": {
    "expo": [],
@@ -32639,7 +32744,7 @@
     204,
     400
    ],
-   "token_problem_status": 404,
+   "token_problem_status": 200,
    "uninstall": {
     "students": 1,
     "removals": 1,

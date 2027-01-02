@@ -6,11 +6,10 @@ const Notification = require('../models/Notification');
 const User = require('../models/User');
 const auth = require('../middleware/auth.middleware');
 const pushGateway = require('../services/engagement/pushGateway');
-const flags = require('../config/featureFlags');
 const { recordRemovals } = require('../services/pushTokenRemovals');
 
-// pushReachV1 (default off): record why a token is removed, take the app's "token fetch failed" report
-const reachOn = (req, userId) => flags.isEnabled('pushReachV1', { id: String(userId), role: req.userRole || 'student' });
+// fix/push-token-diagnosis: why a token is removed and the app's "token fetch failed" report are always recorded (before:
+// only with pushReachV1), so the admin test push and scripts/push-user-check.js can say why a phone has no token.
 
 // ── Helpers ──
 // Consistent user-id resolution across all handlers (also rejects guests).
@@ -57,8 +56,8 @@ router.put('/save-token', auth, async (req, res) => {
         : null;
     }
 
-    // pushReachV1: the accounts that lose this phone are recorded ("other_account"; never the token)
-    if (reachOn(req, userId)) await recordRemovals([token], { source: 'save-token', reason: 'other_account', exceptUserId: userId });
+    // the accounts that lose this phone are recorded ("other_account"; never the token)
+    await recordRemovals([token], { source: 'save-token', reason: 'other_account', exceptUserId: userId });
 
     // Remove this token from every other user (device transferred accounts).
     await User.updateMany(
@@ -92,8 +91,9 @@ router.put('/save-token', auth, async (req, res) => {
 
     console.log('[Notification] Push token saved for user:', require("../utils/logId")(userId));
     // feat/app-install-reach: a student who got the "get the app" e-mail installed it (once; reads only otherwise)
+    // fix/push-token-diagnosis: not awaited: the token save answers at once (the note used to hold the answer back)
     if (/^Expo(nent)?PushToken\[.+\]$/.test(String(token))) {
-      await require('../services/email/install').noteInstalled(String(userId)).catch((e) => console.warn('[Notification] install note failed:', e?.name || 'Error'));
+      require('../services/email/install').noteInstalled(String(userId)).catch((e) => console.warn('[Notification] install note failed:', e?.name || 'Error'));
     }
     res.json({ success: true });
   } catch (err) {
@@ -116,8 +116,8 @@ router.delete('/remove-token', auth, async (req, res) => {
     if (!token || typeof token !== 'string') {
       return res.status(400).json({ message: 'Push token required' });
     }
-    // pushReachV1: recorded as a logout (never the token)
-    if (reachOn(req, userId)) await recordRemovals([token], { userId, source: 'logout', reason: 'logout' });
+    // recorded as a logout (never the token)
+    await recordRemovals([token], { userId, source: 'logout', reason: 'logout' });
     const r = await User.updateOne({ _id: userId }, { $pull: { pushTokens: { token } } });
     res.json({ success: true, removed: r.modifiedCount || 0 });
   } catch (err) {
@@ -126,14 +126,14 @@ router.delete('/remove-token', auth, async (req, res) => {
   }
 });
 
-// POST /api/notification/token-problem  { kind: "fetch_failed", errorType, platform }   (pushReachV1; off: 404)
+// POST /api/notification/token-problem  { kind: "fetch_failed", errorType, platform }   (any signed-in user; a guest: 404)
 // The app could not get a push token. A short error code only (letters, digits, _ . : -; never a message or a token);
 // at most one row per student per Karachi day (later reports that day: 200, not recorded).
 const ERROR_TYPE = /^[A-Za-z0-9_.:-]{1,60}$/;
 router.post('/token-problem', auth, async (req, res) => {
   try {
     const userId = resolveUserId(req);
-    if (!userId || !reachOn(req, userId)) return res.status(404).json({ message: 'Not found' });
+    if (!userId) return res.status(404).json({ message: 'Not found' });
     const { kind, errorType, platform } = req.body || {};
     if (kind !== 'fetch_failed') return res.status(400).json({ message: 'kind must be fetch_failed' });
     const type = ERROR_TYPE.test(String(errorType || '')) ? String(errorType) : 'unknown';

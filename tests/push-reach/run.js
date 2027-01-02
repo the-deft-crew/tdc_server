@@ -1,9 +1,10 @@
 // Push reach (flag pushReachV1, default off), the server side:
-//   remove-token at logout → a PushTokenRemoval row, reason "logout" (flag on only; never the token)
-//   save-token for a phone another account had → a row for that account, reason "other_account" (flag on only); the
+//   remove-token at logout → a PushTokenRemoval row, reason "logout" (never the token; fix/push-token-diagnosis: with the
+//   flag off too)
+//   save-token for a phone another account had → a row for that account, reason "other_account" (flag off too); the
 //   same account saving again, or a new token, records nothing
-//   POST /api/notification/token-problem { kind: "fetch_failed", errorType, platform }: 404 with the flag off or for a
-//   guest; a short error code only (anything else → "unknown"); one row per student per Karachi day; no token, no text
+//   POST /api/notification/token-problem { kind: "fetch_failed", errorType, platform }: any signed-in user (flag off
+//   too); a guest: 404; a short error code only (anything else → "unknown"); one row per student per Karachi day; no token, no text
 //   the app growth page's uninstall estimate counts only "device gone" rows
 //   the audit: token history by removal reason, "token fetch failed" by error type; counts only
 //   node tests/push-reach/run.js [serverDir]
@@ -33,14 +34,16 @@ const PERSONAL = /Reach (Alpha|Beta|Gamma|Delta)|@test\.local|ExponentPushToken|
 (async () => {
   const server = start();
 
-  console.log("── flag off: as before");
+  console.log("── flag off: recorded too (fix/push-token-diagnosis: the records are kept without pushReachV1)");
   delete process.env.FLAG_PUSH_REACH_V1;
   let r = await call("DELETE", "/api/notification/remove-token", { tok: T.A, body: { token: tok("a1") } });
-  check("logout removes the token (200), nothing recorded", r.status === 200 && !tokensOf(A).includes(tok("a1")) && removals().length === 0, `${r.status} ${removals().length}`);
+  check("logout removes the token (200) and is recorded (reason logout)", r.status === 200 && !tokensOf(A).includes(tok("a1")) && removals().length === 1 && removals()[0].reason === "logout", `${r.status} ${removals().length}`);
   r = await save(T.B, "a2");
-  check("a phone moving to another account: moved, nothing recorded", r.status === 200 && !tokensOf(A).includes(tok("a2")) && tokensOf(B).includes(tok("a2")) && removals().length === 0);
+  check("a phone moving to another account: moved and recorded (other_account, for A)", r.status === 200 && !tokensOf(A).includes(tok("a2")) && tokensOf(B).includes(tok("a2")) && removals().length === 2 && removals()[1].reason === "other_account" && String(removals()[1].user) === String(A));
   r = await call("POST", "/api/notification/token-problem", { tok: T.A, body: { kind: "fetch_failed", errorType: "E_REGISTRATION_FAILED", platform: "android" } });
-  check("token-problem → 404", r.status === 404 && problems().length === 0, String(r.status));
+  check("token-problem → 200, recorded", r.status === 200 && problems().length === 1, String(r.status));
+  // the rest of this suite starts from empty records, as before
+  fake.STORE.set(coll("PushTokenRemoval"), []); fake.STORE.set(coll("PushTokenProblem"), []);
 
   console.log("── flag on");
   process.env.FLAG_PUSH_REACH_V1 = "on";
@@ -77,7 +80,7 @@ const PERSONAL = /Reach (Alpha|Beta|Gamma|Delta)|@test\.local|ExponentPushToken|
   console.log("── flag scoped to ids");
   process.env.FLAG_PUSH_REACH_V1 = `ids:${IDS}`;
   r = await call("POST", "/api/notification/token-problem", { tok: T.B, body: { kind: "fetch_failed", errorType: "X" } });
-  check("ids:<other> → 404 for this student", r.status === 404, String(r.status));
+  check("ids:<other> → recorded for this student too (no longer flag-gated)", r.status === 200, String(r.status));
   const before = removals().length;
   await call("DELETE", "/api/notification/remove-token", { tok: T.IDS, body: { token: tok("d1") } });
   check("ids:<student> → that student's logout is recorded", removals().length === before + 1 && removals()[before].reason === "logout");

@@ -7,6 +7,8 @@
 //   push reach (pushReachV1, added later): registration and permission paths: save-token (plain, and a phone that
 //   moves to another account), remove-token at logout, the app's permission report, the token-problem route (none
 //   before: 404), the uninstall count on the app growth page, the audit's token history
+//   fix/push-token-diagnosis (2 Jan 2027, intended, re-recorded): logout and "phone moved to another account" removals
+//   and the token-problem report are recorded with the flag off too (only those writes and token_problem_status 200 changed)
 //   push campaigns (pushTargeting phase 2, added later): notification-prefs GET / PUT (the new category keys are
 //   ignored with the flag off: same answer, same writes), every /api/admin/push/campaigns route (404 before)
 //   place pushes (push targeting phase 3, added later; recorded on clean main before any place code): the daily drop

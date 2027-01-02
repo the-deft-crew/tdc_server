@@ -145,13 +145,25 @@ router.post('/test-push', async (req, res) => {
     };
     const topReason = Object.keys(results.reasons).sort((a, b) => results.reasons[b] - results.reasons[a])[0];
 
+    // fix/push-token-diagnosis: one user not sent to → why, in plain words (counts, codes, dates only; no token)
+    let diagnosis;
+    if (audience === 'single' && results.sent === 0) {
+      try {
+        const d = await require('../services/push/userDiagnosis').diagnose(targetUsers[0]._id);
+        diagnosis = { verdict: d.verdict, lines: d.lines, tokens: d.tokens?.count ?? 0, permission: d.permission?.status || null, app: d.app || null, lastSeenAt: d.lastSeenAt || null };
+      } catch (e) {
+        console.warn('[test-push] diagnosis failed:', e?.name || 'Error');
+      }
+    }
+
     res.json({
       ok: results.sent > 0 || targetUsers.length === 0,
       audience,
       sent: results.sent, failed: results.failed,
       skipped: results.skipped, total: targetUsers.length,
       reasons: results.reasons,
-      message: results.sent === 0 && topReason ? (REASON_TEXT[topReason] || topReason) : undefined,
+      message: results.sent === 0 && topReason ? (topReason === 'no_token' && diagnosis ? diagnosis.verdict.text : (REASON_TEXT[topReason] || topReason)) : undefined,
+      diagnosis,
       legacyDevices: results.legacyDevices,
       details: results.details,
       note: results.legacyDevices
