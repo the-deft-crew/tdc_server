@@ -23,6 +23,15 @@
 //   POST   /install/campaign { segment, reason }  a draft with the preset copy (audience install, purpose
 //                                      app_install); the reason (at least 10 characters) is kept and logged. Then
 //                                      the usual /campaigns/:id/test, /send, /pause, /resume, /cancel, /results.
+//   GET    /not-on-app?reason=&city=&university=&seen=&reminders=&emailable=&page=  (feat/not-on-app) students with
+//                                      no valid push token: why, last seen, app version, reminders, e-mail status;
+//                                      the address MASKED; counts per reason; 50 a page; no export
+//   POST   /not-on-app/plan { ids | all + filters }  per copy (logged_out / come_back / get_app) how many get it now
+//                                      and what is skipped and why
+//   POST   /not-on-app/send { ids | all + filters, reason }  one install campaign per copy (≤2,000 each), started
+//                                      now; the install rules apply (max 3, 7 days apart, stop once a token is saved,
+//                                      MAIL_CAMPAIGN_DAILY_LIMIT); AdminActionLog email.notonapp.create
+//   GET    /not-on-app/results        the app_install campaigns: sent, opened, installed / logged in after it
 // Every action is a domain event email.campaign.* (who, which, when). The recipient list leaves the server only
 // through /recipients, a page at a time, to an admin with email.send.
 const express = require("express");
@@ -214,6 +223,70 @@ router.post("/install/campaign", async (req, res) => {
     await require("../services/adminActionLog").recordSafe({ admin: req.userId, action: "email.install.create", targetType: "EmailCampaign", targetId: String(doc._id),
       after: { segment }, reason, requestId: req.id || "" });
     res.status(201).json(view(doc.toObject()));
+  } catch (err) { fail(res, err); }
+});
+
+// feat/not-on-app: the push campaigns page's "not on app" tab (services/push/notOnApp.js). E-mails masked, no export.
+const notOnAppSendLimit = limiter(5, "Too many reminder sends. Try again in a minute.");
+const notOnAppFilters = (b = {}) => ({ reason: b.reason, city: b.city, university: b.university, seen: b.seen, reminders: b.reminders, emailable: b.emailable });
+router.get("/not-on-app", countLimit, async (req, res) => {
+  try {
+    const q = req.query || {};
+    res.set("Cache-Control", "no-store").json(await require("../services/push/notOnApp").list(notOnAppFilters(q), { page: Number.parseInt(String(q.page ?? "1"), 10) || 1, limit: Number.parseInt(String(q.limit ?? "50"), 10) || 50 }));
+  } catch (err) { fail(res, err); }
+});
+const notOnAppPick = (b = {}) => ({ ids: Array.isArray(b.ids) ? b.ids.slice(0, 5001) : [], all: b.all === true });
+router.post("/not-on-app/plan", countLimit, async (req, res) => {
+  try {
+    const plan = await require("../services/push/notOnApp").select(notOnAppFilters(req.body?.filters || {}), notOnAppPick(req.body));
+    res.set("Cache-Control", "no-store").json({ ...plan, groups: plan.groups.map(({ ids, ...g }) => g), dailyLimit: audience.campaignLimit() });
+  } catch (err) { fail(res, err); }
+});
+router.post("/not-on-app/send", notOnAppSendLimit, async (req, res) => {
+  try {
+    const reason = String(req.body?.reason ?? "").trim().replace(/\s+/g, " ");
+    if (reason.length < INSTALL_REASON_MIN) throw bad(`Say why these reminders go out now (at least ${INSTALL_REASON_MIN} characters).`);
+    if (reason.length > 500) throw bad("The reason is too long (at most 500 characters).");
+    const plan = await require("../services/push/notOnApp").select(notOnAppFilters(req.body?.filters || {}), notOnAppPick(req.body));
+    if (!plan.sendable) throw bad("None of these students can get a reminder now (unverified, unsubscribed, bounced, had 3 already or one in the last 7 days).");
+    const now = new Date();
+    const day = now.toISOString().slice(0, 10);
+    const made = [];
+    for (const g of plan.groups) {
+      for (let i = 0; i < g.ids.length; i += audience.MAX_LIST) {
+        const chunk = g.ids.slice(i, i + audience.MAX_LIST);
+        const p = g.preset;
+        const set = await input({ name: `${p.name} (not on app) ${day}`, kind: "news", audience: { mode: "install", segment: g.copy, userIds: chunk }, subject: p.subject, preheader: p.preheader, heading: p.heading, body: p.body, noticeReason: reason });
+        template.checkContent(set, { forSend: true });
+        const doc = await EmailCampaign.create({ ...nest(stamp(set, req)), status: "preparing", startedAt: now, createdBy: req.userId });
+        await event("started", doc, req.userId, { purpose: "app_install", segment: g.copy, source: "not_on_app", picked: chunk.length });
+        made.push(doc.toObject());
+      }
+    }
+    await require("../services/adminActionLog").recordSafe({ admin: req.userId, action: "email.notonapp.create", targetType: "EmailCampaign", targetId: String(made[0]._id),
+      after: { campaigns: made.map((c) => String(c._id)), byCopy: Object.fromEntries(plan.groups.map((g) => [g.copy, g.count])), skipped: plan.skipped, all: req.body?.all === true }, reason, requestId: req.id || "" });
+    res.status(201).json({ campaigns: made.map(listView), sendable: plan.sendable, skipped: plan.skipped, picked: plan.picked, dailyLimit: audience.campaignLimit() });
+  } catch (err) { fail(res, err); }
+});
+router.get("/not-on-app/results", countLimit, async (req, res) => {
+  try {
+    const campaigns = await EmailCampaign.find({ purpose: "app_install" }).sort({ createdAt: -1 }).limit(30).lean();
+    const ids = campaigns.map((c) => c._id);
+    const [opened, converted] = ids.length ? await Promise.all([
+      EmailCampaignSend.aggregate([{ $match: { campaign: { $in: ids }, openedAt: { $gt: new Date(0) } } }, { $group: { _id: "$campaign", n: { $sum: 1 } } }]),
+      require("../models/InstallReminderConversion").aggregate([{ $match: { campaign: { $in: ids } } }, { $group: { _id: "$campaign", n: { $sum: 1 } } }]),
+    ]) : [[], []];
+    const by = (list) => new Map(list.map((r) => [String(r._id), r.n]));
+    const o = by(opened); const cv = by(converted);
+    const items = campaigns.map((c) => {
+      const v = listView(c);
+      return { _id: v._id, name: v.name, status: v.status, segment: v.audience.segment || "", size: (c.audience?.userIds || []).length || null,
+        recipients: v.counts.recipients, sent: v.counts.sent, failed: v.counts.failed, skipped: v.counts.skipped,
+        opened: o.get(String(c._id)) || 0, installed: cv.get(String(c._id)) || 0,
+        startedAt: v.startedAt, finishedAt: v.finishedAt, createdAt: v.createdAt, waitLabel: v.waitLabel, lastError: v.lastError };
+    });
+    const sum = (k) => items.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+    res.set("Cache-Control", "no-store").json({ totals: { campaigns: items.length, sent: sum("sent"), opened: sum("opened"), installed: sum("installed") }, items });
   } catch (err) { fail(res, err); }
 });
 
@@ -432,6 +505,10 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "GET /campaigns": "email.send",
   "GET /install/summary": "email.send",
   "POST /install/campaign": "email.send",
+  "GET /not-on-app": "email.send",
+  "POST /not-on-app/plan": "email.send",
+  "POST /not-on-app/send": "email.send",
+  "GET /not-on-app/results": "email.send",
   "POST /campaigns": "email.send",
   "POST /campaigns/preview": "email.send",
   "GET /campaigns/:id": "email.send",

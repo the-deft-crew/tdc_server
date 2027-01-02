@@ -1,7 +1,9 @@
 // routes/emailWebhook.routes.js — Resend's delivery webhook (feat/app-install-reach), at /api/email/webhook.
 //   POST /resend   email.bounced (a permanent bounce) and email.complained (marked as spam) → the address goes on
 //                  the suppression list (models/EmailSuppression.js, source "bounce" / "complaint"); every campaign
-//                  kind skips it from then on. Other event types: 200, nothing done.
+//                  kind skips it from then on. feat/not-on-app: email.opened → the campaign send row with that
+//                  Resend id (data.email_id = EmailCampaignSend.providerId) gets openedAt (the first open only; needs
+//                  open tracking on in Resend). Other event types: 200, nothing done.
 // Signed the Svix way (Resend's webhooks): headers svix-id, svix-timestamp, svix-signature ("v1,<base64>" entries);
 // the signed text is `${id}.${timestamp}.${raw body}`, HMAC-SHA256 with the secret RESEND_WEBHOOK_SECRET
 // ("whsec_<base64>", from Resend → Webhooks). Timestamps more than 5 minutes off are refused.
@@ -52,6 +54,12 @@ router.post("/resend", limit, async (req, res) => {
     // a temporary bounce (mailbox full, try later) isn't a dead address
     const bounceType = String(data?.bounce?.type || "").toLowerCase();
     const source = type === "email.bounced" && !["transient", "temporary", "undetermined"].includes(bounceType) ? "bounce" : type === "email.complained" ? "complaint" : null;
+    if (type === "email.opened") {
+      const pid = String(data?.email_id || "").trim().slice(0, 100);
+      if (!pid) return res.json({ ok: true, ignored: true });
+      const r = await require("../models/EmailCampaignSend").updateOne({ providerId: pid, openedAt: null }, { $set: { openedAt: new Date() } });
+      return res.json({ ok: true, opened: r?.modifiedCount || 0 });
+    }
     if (!source) return res.json({ ok: true, ignored: true });
     const list = addresses(data);
     const Suppression = require("../models/EmailSuppression");
